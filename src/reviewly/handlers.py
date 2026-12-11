@@ -4,8 +4,9 @@ import logging
 
 import httpx
 
+from reviewly.config import get_settings
 from reviewly.github.auth import create_app_jwt, get_installation_token
-from reviewly.github.client import GitHubClient
+from reviewly.github.client import GitHubClient, make_http_client
 
 log = logging.getLogger(__name__)
 
@@ -36,3 +37,13 @@ async def handle_pull_request(
     files = await github.list_pr_files(repo, pr_number)
     await github.post_comment(repo, pr_number, hello_comment(len(files)))
     log.info("Commented on %s#%s (%d files)", repo, pr_number, len(files))
+
+
+async def process_pull_request(payload: dict) -> None:
+    """Background-task entry: runs outside the request, so log failures instead of raising."""
+    settings = get_settings()
+    async with make_http_client(settings.github_api_url) as http:
+        try:
+            await handle_pull_request(payload, http, settings.github_app_id, settings.private_key())
+        except Exception:
+            log.exception("Failed to handle pull_request event")

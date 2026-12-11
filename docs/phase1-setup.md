@@ -71,7 +71,7 @@ Fill in `GITHUB_APP_ID`, `GITHUB_PRIVATE_KEY_PATH=./secrets/reviewly.pem` and `G
 ## 5. Run the server
 
 ```bash
-uvicorn reviewly.api.app:app --reload --port 8000
+uvicorn reviewly.app:app --reload --port 8000
 ```
 
 Check http://localhost:8000/health shows `{"status":"ok"}`.

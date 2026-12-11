@@ -7,6 +7,7 @@ GITHUB_HEADERS = {
     "X-GitHub-Api-Version": "2022-11-28",
     "User-Agent": "reviewly",
 }
+PAGE_SIZE = 100  # GitHub's maximum per_page
 
 
 def make_http_client(base_url: str, transport: httpx.AsyncBaseTransport | None = None):
@@ -27,13 +28,13 @@ class GitHubClient:
         while True:
             response = await self._http.get(
                 f"/repos/{repo}/pulls/{pr_number}/files",
-                params={"per_page": 100, "page": page},
+                params={"per_page": PAGE_SIZE, "page": page},
                 headers=self._auth,
             )
             response.raise_for_status()
             batch = response.json()
             files.extend(batch)
-            if len(batch) < 100:
+            if len(batch) < PAGE_SIZE:
                 return files
             page += 1
 

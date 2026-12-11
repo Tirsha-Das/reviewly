@@ -95,7 +95,10 @@ Plain code (not LLMs) handles the webhooks, diff parsing, sandbox execution, Git
 ```
 reviewly/
 ├── src/reviewly/
-│   ├── api/              # FastAPI app, webhook endpoint, signature verification
+│   ├── app.py            # Entry point: builds the FastAPI app and mounts the routes
+│   ├── api/
+│   │   ├── routes/       # One file per endpoint group (health, webhook)
+│   │   └── signature.py  # Webhook signature verification
 │   ├── github/           # App auth, diff fetching, comments, PR creation
 │   ├── diff/             # Diff parsing into hunks and changed line ranges
 │   ├── agents/

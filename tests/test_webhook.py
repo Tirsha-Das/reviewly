@@ -1,16 +1,15 @@
-import hashlib
-import hmac
 import json
 
 import pytest
 from fastapi.testclient import TestClient
 
-from reviewly.api import app as app_module
+from reviewly.api.routes import webhook as webhook_module
+from reviewly.api.signature import sign
+from reviewly.app import app
 
 
 def signed_headers(body: bytes, event: str, secret: str = "test-secret") -> dict:
-    sig = "sha256=" + hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
-    return {"X-GitHub-Event": event, "X-Hub-Signature-256": sig}
+    return {"X-GitHub-Event": event, "X-Hub-Signature-256": sign(secret, body)}
 
 
 @pytest.fixture
@@ -20,8 +19,8 @@ def client(app_env, monkeypatch):
     async def fake_process(payload: dict) -> None:
         calls.append(payload)
 
-    monkeypatch.setattr(app_module, "process_pull_request", fake_process)
-    test_client = TestClient(app_module.app)
+    monkeypatch.setattr(webhook_module, "process_pull_request", fake_process)
+    test_client = TestClient(app)
     test_client.calls = calls
     return test_client
 
