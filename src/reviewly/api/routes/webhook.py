@@ -1,39 +1,17 @@
-"""The web server GitHub talks to.
-
-Run locally with:  uvicorn reviewly.api.app:app --reload --port 8000
-"""
+"""The endpoint GitHub sends webhook events to."""
 
 import json
-import logging
 
-from fastapi import BackgroundTasks, FastAPI, Header, HTTPException, Request
+from fastapi import APIRouter, BackgroundTasks, Header, HTTPException, Request
 
 from reviewly.api.signature import is_valid_signature
 from reviewly.config import get_settings
-from reviewly.github.client import make_http_client
-from reviewly.handlers import handle_pull_request
+from reviewly.handlers import process_pull_request
 
-logging.basicConfig(level=logging.INFO)
-log = logging.getLogger(__name__)
-
-app = FastAPI(title="Reviewly")
+router = APIRouter()
 
 
-@app.get("/health")
-async def health() -> dict:
-    return {"status": "ok"}
-
-
-async def process_pull_request(payload: dict) -> None:
-    settings = get_settings()
-    async with make_http_client(settings.github_api_url) as http:
-        try:
-            await handle_pull_request(payload, http, settings.github_app_id, settings.private_key())
-        except Exception:
-            log.exception("Failed to handle pull_request event")
-
-
-@app.post("/webhook", status_code=202)
+@router.post("/webhook", status_code=202)
 async def webhook(
     request: Request,
     background: BackgroundTasks,
