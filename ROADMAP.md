@@ -1,0 +1,280 @@
+# Reviewly — Build Roadmap
+
+A step-by-step plan for building an autonomous code review and fix agent as a GitHub App.
+It assumes you are starting from zero. Every phase ends with something that **works and can be demoed**.
+
+**Total estimate:** about 10–12 weeks at 10–15 hours a week. Phases 0–4 make a solid portfolio project on their own; phases 5–8 make it stand out.
+
+---
+
+## Overview
+
+| Phase | Name | What you have at the end | Time |
+|---|---|---|---|
+| 0 | Foundations | Python, Git, Docker and an LLM API working on your machine | 1 week |
+| 1 | Hello GitHub App | The app comments "Hello" on any new PR | 1 week |
+| 2 | First reviewer (Security) | Real security findings posted on PRs | 1.5 weeks |
+| 3 | Evaluation harness | Precision/recall numbers for the Security agent | 1.5 weeks |
+| 4 | Docker sandbox + Fixer | Fix PRs that are opened only when the tests pass | 2 weeks |
+| 5 | More reviewers + Orchestrator | 4 reviewers, routing, one merged and ranked report | 1.5 weeks |
+| 6 | Test-coverage agent | Missing tests written and verified automatically | 1 week |
+| 7 | Production hardening | Queue, database, cost limits, logging, deployment | 1 week |
+| 8 | Polish and showcase | Dashboard, demo video, write-up, final eval numbers | 1 week |
+
+```
+Phase 0 ─► 1 ─► 2 ─► 3 ─► 4 ─► 5 ─► 6 ─► 7 ─► 8
+                     ▲
+                     └── from here on, every change is measured against the eval set
+```
+
+---
+
+## Phase 0 — Foundations (week 1)
+
+**Goal:** have every tool installed and understood well enough to start.
+
+### Tasks
+- [ ] Install Python 3.12, `uv` (or `pip` + `venv`), Git, Docker Desktop / Docker Engine
+- [ ] Create the repo `reviewly` with this structure: `src/`, `tests/`, `eval/`, `README.md`, `pyproject.toml`
+- [ ] Set up `ruff` (lint/format) and `pytest`; write one test that passes
+- [ ] Get an LLM API key (e.g. Anthropic). Write `scripts/hello_llm.py`, which sends a prompt and prints the reply
+- [ ] Make the model return **JSON** that matches a Pydantic schema (structured output)
+- [ ] Run `docker run hello-world`, then `docker run python:3.12 python -c "print(1+1)"`
+- [ ] Read a diff: make a branch, change a file, run `git diff main`
+
+### You'll learn
+Virtual environments, project layout, unit tests, LLM API basics, tokens and cost, structured output, what a container is.
+
+### Done when
+`pytest` passes, `hello_llm.py` returns validated JSON, and Docker runs a Python one-liner.
+
+---
+
+## Phase 1 — Hello GitHub App (week 2)
+
+**Goal:** GitHub calls your server when a PR opens, and your server replies with a comment.
+
+### Tasks
+- [ ] Read about the difference between a **GitHub App** and a personal access token
+- [ ] Create a GitHub App (Settings → Developer settings → GitHub Apps)
+  - Permissions: Pull requests (read/write), Contents (read/write), Checks (read/write), Metadata (read)
+  - Subscribe to events: `pull_request`
+  - Download the private key (`.pem`) and **never commit it**
+- [ ] Build a FastAPI server with a `POST /webhook` endpoint
+- [ ] **Verify the webhook signature** (`X-Hub-Signature-256`, HMAC-SHA256). Reject anything unsigned
+- [ ] Expose your local server with `smee.io` or `ngrok` so GitHub can reach it
+- [ ] Authenticate as the app: JWT → installation access token
+- [ ] On `pull_request.opened` / `synchronize`, fetch the diff and post a comment: "👋 Reviewly saw N changed files"
+- [ ] Create a test repo (`reviewly-playground`) and install the app on it
+
+### You'll learn
+Webhooks, HMAC signatures, JWT, GitHub REST API, env vars and secret handling.
+
+### Done when
+Opening a PR in the playground repo produces a comment within a few seconds.
+
+---
+
+## Phase 2 — First reviewer: Security agent (weeks 3–4)
+
+**Goal:** one real agent that finds real problems.
+
+### Tasks
+- [ ] Define the shared **`Finding` schema** (all agents will use it):
+  ```python
+  class Finding(BaseModel):
+      agent: str            # "security"
+      file: str
+      line_start: int
+      line_end: int
+      severity: Literal["critical", "high", "medium", "low", "info"]
+      category: str         # e.g. "sql-injection", "hardcoded-secret"
+      title: str
+      explanation: str
+      suggested_fix: str | None
+      confidence: float     # 0.0–1.0
+  ```
+- [ ] Parse the diff into hunks: file, changed line ranges, surrounding context
+- [ ] Run static tools first (cheap and reliable): **Semgrep**, **Bandit** (Python), **gitleaks** (secrets)
+- [ ] Give the LLM the diff and the tool output. Ask it to (a) confirm or drop each tool hit and (b) find what the tools missed
+- [ ] Keep only findings on **changed lines** (don't blame the PR author for old code)
+- [ ] Post findings as **inline review comments** on the exact lines, plus one summary comment
+- [ ] Add a `--dry-run` CLI: `reviewly review <owner/repo> <pr_number>` prints findings without posting
+
+### You'll learn
+OWASP Top 10, static analysis, prompt design, how to cut down false positives, how the GitHub review API works.
+
+### Done when
+A PR adding `cursor.execute(f"SELECT * FROM users WHERE id={user_id}")` gets an inline "SQL injection" comment, and a PR with an AWS key gets a "secret" comment.
+
+---
+
+## Phase 3 — Evaluation harness (weeks 4–5)
+
+**Goal:** stop guessing whether the agent is good. **Measure it.**
+This is the phase that sets the project apart from most portfolio projects, so don't skip it.
+
+### Tasks
+- [ ] Build a labeled dataset in `eval/dataset/`:
+  - Start from public datasets of real bug-fix commits: **BugsInPy** (Python bugs) and **CVEfixes** (security fixes)
+  - For each case: the **buggy commit**, the **fix commit**, and the labeled file and lines of the bug
+  - Add **clean cases** (normal PRs with no bug) so you can measure false alarms
+  - Target: 50 cases first, 150–200 later
+- [ ] Write `eval/run_eval.py`:
+  1. Turn each buggy commit into a "fake PR" diff
+  2. Run the agent(s) on it
+  3. A finding is a **true positive** if it points at the labeled file within ±N lines of the bug
+  4. Calculate **precision, recall, F1**, cost per PR, and time per PR
+- [ ] Save every run to `eval/results/<date>_<git-sha>.json`
+- [ ] Generate a simple Markdown/HTML report comparing runs
+- [ ] Use the harness to tune: prompt changes, confidence threshold, which tools to include
+
+### Metrics
+- **Precision** = true findings ÷ all findings → "how often is it right when it complains?"
+- **Recall** = bugs caught ÷ all real bugs → "how many bugs does it miss?"
+- **F1** = balance of the two
+- **Cost/PR** and **latency/PR**
+
+### You'll learn
+Building datasets, evaluation methodology, precision/recall tradeoffs, experiment tracking.
+
+### Done when
+`python eval/run_eval.py --agent security` prints a metrics table, and you have one before/after improvement backed by numbers.
+
+---
+
+## Phase 4 — Docker sandbox + Fixer agent (weeks 6–7)
+
+**Goal:** patches that are **proven** to work before any human sees them.
+
+### 4a. Sandbox
+- [ ] `sandbox/runner.py`: clone the PR branch into a temp dir and start a container from a per-language image
+- [ ] Safety limits (a must, because you're running untrusted code):
+  - `--network none` (no internet)
+  - CPU, memory and PID limits (`--cpus 1 --memory 1g --pids-limit 256`)
+  - wall-clock timeout (e.g. 5 minutes), then kill
+  - non-root user, read-only root filesystem, only the repo mounted writable
+- [ ] Detect how to run tests (`pytest`, `npm test`, …) and install dependencies **in the image build step**, not at run time with network on
+- [ ] Return structured results: passed/failed, failing test names, trimmed output
+
+### 4b. Fixer agent
+- [ ] Input: one `Finding` and the relevant file(s)
+- [ ] The agent loop, using **tool calls**: `read_file`, `write_file`, `run_tests`
+- [ ] Rules:
+  - run the **baseline** tests first. If they already fail, record that and don't blame the fix
+  - apply the patch, run the tests, read the failures, retry (**max 3 attempts**)
+  - ship only if the tests pass **and** no test that passed before now fails
+- [ ] If successful: create branch `reviewly/fix-<pr>-<finding-id>`, commit, and open a PR **into the original PR branch**, linking the finding
+- [ ] If not: comment "couldn't produce a verified fix" with the reason
+
+### You'll learn
+Docker security, agent loops, tool use, retry/stop logic, Git automation.
+
+### Done when
+The SQL injection PR from Phase 2 gets an automatic fix PR that uses a parameterized query, with green tests shown in the PR body.
+
+---
+
+## Phase 5 — More reviewers + Orchestrator (weeks 8–9)
+
+**Goal:** the full multi-agent review.
+
+### Tasks
+- [ ] **Performance agent**: N+1 queries, nested loops over large data, blocking I/O in async code, missing caching
+- [ ] **Style/Architecture agent**: naming, duplication, oversized functions, layer violations; reads optional repo rules from `.reviewly.yml`
+- [ ] **Orchestrator**:
+  - **Routing**: decide which agents run based on changed files (docs only → skip security/perf; migrations → perf; auth code → security high priority). A small, cheap model or plain rules is enough here
+  - **Run agents in parallel** (`asyncio.gather`)
+  - **Merge**: deduplicate findings on the same lines that describe the same thing
+  - **Rank**: severity × confidence, critical first
+  - **Report**: one summary comment with a table plus inline comments for the top N
+- [ ] Per-repo config file `.reviewly.yml`: enabled agents, minimum severity, paths to ignore, auto-fix on/off
+- [ ] Run the eval for **every agent** and the combined system
+
+### You'll learn
+Multi-agent orchestration, concurrency, deduplication/ranking, configuration design.
+
+### Done when
+One PR produces a single ranked report with findings from several agents and no duplicates.
+
+---
+
+## Phase 6 — Test-coverage agent (week 10)
+
+**Goal:** find untested changed code and write tests for it.
+
+### Tasks
+- [ ] Run `pytest --cov` in the sandbox and get coverage for the **changed lines only**
+- [ ] For uncovered functions, the agent writes tests that follow the repo's existing test style
+- [ ] Verify inside the sandbox:
+  - the new tests **pass** on the PR code
+  - coverage of changed lines **went up**
+  - (bonus) **mutation check**: break the code on purpose and the new test must fail. This proves the test actually tests something
+- [ ] Open the tests as a fix PR, just like the Fixer
+
+### You'll learn
+Coverage tools, what makes a good test, mutation testing.
+
+### Done when
+A PR adding an untested function gets a follow-up PR with passing tests that raise coverage.
+
+---
+
+## Phase 7 — Production hardening (week 11)
+
+**Goal:** make it reliable enough that someone else could install it.
+
+### Tasks
+- [ ] **Job queue**: the webhook replies `202` right away and pushes a job to Redis. A worker (`arq` or `RQ`) does the review
+- [ ] **Idempotency**: the same commit SHA is never reviewed twice; a new push cancels the old job
+- [ ] **Database** (SQLite → Postgres): store reviews, findings, fix attempts, costs
+- [ ] **Budgets**: max tokens/cost per PR, max files, skip huge diffs with a polite comment
+- [ ] **Observability**: structured logs, a trace per agent call (prompt, tokens, latency, cost)
+- [ ] **GitHub Check Run**: show "Reviewly review — 3 issues" in the PR checks tab
+- [ ] **Security of the app itself**: secrets in env/secret manager, minimum permissions, rate limiting, never log secrets
+- [ ] **Deploy**: Docker Compose (api + worker + redis + postgres) on a small VM or a platform such as Fly.io / Railway / AWS
+- [ ] CI with GitHub Actions: lint + tests + a small eval smoke test on every push
+
+### You'll learn
+Queues, idempotency, databases, cost control, observability, deployment, CI/CD.
+
+### Done when
+The deployed app reviews PRs on a repo with no laptop involved, and a burst of 10 PRs doesn't break anything.
+
+---
+
+## Phase 8 — Polish and showcase (week 12)
+
+**Goal:** turn a working system into a portfolio piece.
+
+### Tasks
+- [ ] Final eval run on the full dataset; put the **real numbers** in the README
+- [ ] Simple dashboard (Streamlit or a static HTML report): recent reviews, findings by type, fix success rate, cost per PR
+- [ ] Architecture diagram and a 2–3 minute demo video: open PR → review → fix PR with green tests
+- [ ] Blog post / write-up: what worked, what didn't, the precision/recall journey
+- [ ] Write clean issues for "future work" so the repo looks alive
+
+### Done when
+A recruiter can understand the project in 60 seconds from the README and see it working in the video.
+
+---
+
+## Stretch goals (after v1)
+
+- Multi-language support (JavaScript/TypeScript with ESLint + Jest)
+- Learn from feedback: 👍/👎 reactions on comments feed back into the eval set
+- Repo-wide context with code search / embeddings (find callers of a changed function)
+- "Explain this finding" chat by replying to a comment
+- Compare against an existing review tool on the same eval set
+
+---
+
+## Common mistakes to avoid
+
+1. **Building all agents before measuring any.** Build the eval harness in Phase 3, not at the end.
+2. **Making everything an LLM call.** Webhooks, sandboxing, diff parsing and scoring are plain code.
+3. **Running untrusted code without limits.** The sandbox must have no network and hard limits.
+4. **Commenting on unchanged lines.** Authors hate it, and it ruins precision.
+5. **Trusting a fix without baseline tests.** Always run the tests before *and* after.
+6. **Committing secrets.** Add `.env` and `*.pem` to `.gitignore` on day one.
+7. **No cost limits.** One huge PR can burn your API budget.

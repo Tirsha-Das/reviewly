@@ -1,2 +1,281 @@
-# reviewly
-Reviewly project repository
+# Reviewly
+
+**An autonomous code review and fix agent, delivered as a GitHub App.**
+Reviewly reviews pull requests the way a senior engineer would: it runs specialized AI reviewers, merges their findings into one ranked report, and opens **fix PRs that are only shipped after the tests pass in a Docker sandbox.**
+
+> **Status:** 🚧 In development. See [ROADMAP.md](ROADMAP.md) for progress.
+
+---
+
+## Why Reviewly?
+
+Most AI review bots leave many comments and can't prove any of them are right. Reviewly differs in three ways:
+
+1. **Specialists, not one generalist.** Separate agents for security, performance, tests and architecture, each with focused instructions and tools.
+2. **Verified fixes.** Every patch is applied and tested inside an isolated Docker container. If the tests don't pass, the fix doesn't ship.
+3. **Measured quality.** Precision and recall are tracked against a labeled set of real bug-fix commits, so every improvement is backed by numbers.
+
+---
+
+## How it works
+
+```mermaid
+flowchart TD
+    GH[GitHub: PR opened / updated] -->|webhook| API[FastAPI webhook server]
+    API -->|enqueue job| Q[(Redis queue)]
+    Q --> W[Worker]
+    W --> O{Orchestrator}
+
+    O -->|route by changed files| S[Security agent]
+    O --> P[Performance agent]
+    O --> T[Test-coverage agent]
+    O --> A[Style / Architecture agent]
+
+    S --> M[Merge, dedupe and rank findings]
+    P --> M
+    T --> M
+    A --> M
+
+    M -->|inline comments + summary| GH
+    M -->|fixable findings| F[Fixer agent]
+    F <-->|apply patch, run tests| SB[[Docker sandbox<br/>no network, CPU/mem/time limits]]
+    F -->|tests pass| FPR[Open fix PR]
+    F -->|tests fail after 3 tries| NC[Comment: no verified fix]
+```
+
+### The agents
+
+| Agent | Responsibility | Tools |
+|---|---|---|
+| **Orchestrator** | Reads the diff, picks which reviewers to run, runs them in parallel, merges, deduplicates and ranks findings | GitHub API, agent dispatch |
+| **Security** | OWASP Top 10 issues (injection, XSS, broken auth, unsafe deserialization), hardcoded secrets | Semgrep, Bandit, gitleaks, file reader |
+| **Performance** | N+1 queries, expensive loops, blocking I/O in async code, missing caching | File and caller reader |
+| **Test-coverage** | Finds untested changed lines and **writes the missing tests** | `pytest --cov`, sandbox |
+| **Style / Architecture** | Naming, duplication, oversized functions, layering violations, repo-specific rules | Ruff, repo config |
+| **Fixer** | Turns a finding into a patch, tests it in the sandbox, retries on failure, opens a fix PR | `read_file`, `write_file`, `run_tests` |
+
+Plain code (not LLMs) handles the webhooks, diff parsing, sandbox execution, Git operations and evaluation scoring.
+
+---
+
+## Example output
+
+> **Reviewly review: 3 findings (1 critical, 1 medium, 1 low)**
+>
+> | # | Severity | Agent | Location | Issue |
+> |---|---|---|---|---|
+> | 1 | 🔴 Critical | Security | `app/users.py:42` | SQL injection: user input is formatted into the query |
+> | 2 | 🟠 Medium | Performance | `app/orders.py:88` | N+1 query inside loop over `orders` |
+> | 3 | 🟢 Low | Style | `app/utils.py:10` | Function `proc` does 4 things; consider splitting |
+>
+> 🔧 **Fix PR opened for #1**, with tests passing (42/42) in the sandbox.
+
+---
+
+## Tech stack
+
+| Area | Choice |
+|---|---|
+| Language | Python 3.12 |
+| Web server | FastAPI + Uvicorn |
+| GitHub integration | GitHub App (JWT + installation tokens), REST API |
+| LLM | Anthropic Claude API (model configurable per agent), with tool use and structured JSON output |
+| Static analysis | Semgrep, Bandit, gitleaks, Ruff |
+| Sandbox | Docker (Docker SDK for Python) |
+| Queue | Redis + `arq` |
+| Database | SQLite (dev) / PostgreSQL (prod) |
+| Testing | pytest, pytest-cov |
+| CI | GitHub Actions |
+| Deployment | Docker Compose |
+
+---
+
+## Project structure
+
+```
+reviewly/
+├── src/reviewly/
+│   ├── api/              # FastAPI app, webhook endpoint, signature verification
+│   ├── github/           # App auth, diff fetching, comments, PR creation
+│   ├── diff/             # Diff parsing into hunks and changed line ranges
+│   ├── agents/
+│   │   ├── orchestrator.py
+│   │   ├── security.py
+│   │   ├── performance.py
+│   │   ├── test_coverage.py
+│   │   ├── style.py
+│   │   └── fixer.py
+│   ├── llm/              # LLM client, prompts, structured-output helpers, cost tracking
+│   ├── tools/            # Wrappers for Semgrep, Bandit, gitleaks, Ruff
+│   ├── sandbox/          # Docker runner with resource limits
+│   ├── models.py         # Finding, Review, FixAttempt schemas (Pydantic)
+│   ├── worker.py         # Queue worker
+│   └── cli.py            # `reviewly review <repo> <pr> --dry-run`
+├── eval/
+│   ├── dataset/          # Labeled bug-fix commits + clean cases
+│   ├── run_eval.py       # Precision / recall / F1 / cost
+│   └── results/          # One JSON per eval run
+├── sandbox-images/       # Dockerfiles for test runner images
+├── tests/
+├── docker-compose.yml
+├── .env.example
+├── .reviewly.yml       # Example per-repo config
+├── ROADMAP.md
+└── README.md
+```
+
+---
+
+## Getting started
+
+### Prerequisites
+- Python 3.12+
+- Docker
+- A GitHub account (to create a GitHub App)
+- An Anthropic API key
+
+### 1. Clone and install
+
+```bash
+git clone https://github.com/Tirsha-Das/reviewly.git
+```
+
+```bash
+cd reviewly
+```
+
+```bash
+python -m venv .venv && source .venv/bin/activate
+```
+
+```bash
+pip install -e ".[dev]"
+```
+
+### 2. Create the GitHub App
+
+1. Go to **GitHub → Settings → Developer settings → GitHub Apps → New GitHub App**
+2. **Webhook URL:** your public URL + `/webhook` (for local development use [smee.io](https://smee.io))
+3. **Webhook secret:** generate a random string and keep it for `.env`
+4. **Permissions:**
+   - Pull requests: Read & write
+   - Contents: Read & write
+   - Checks: Read & write
+   - Metadata: Read
+5. **Subscribe to events:** Pull request
+6. Create the app, then **generate a private key** (`.pem` file)
+7. Install the app on a test repository
+
+### 3. Configure environment
+
+```bash
+cp .env.example .env
+```
+
+```dotenv
+GITHUB_APP_ID=123456
+GITHUB_PRIVATE_KEY_PATH=./secrets/reviewly.pem
+GITHUB_WEBHOOK_SECRET=change-me
+ANTHROPIC_API_KEY=sk-ant-...
+REDIS_URL=redis://localhost:6379
+DATABASE_URL=sqlite:///./reviewly.db
+MAX_COST_PER_PR_USD=0.50
+```
+
+> ⚠️ Never commit `.env` or `.pem` files. Both are in `.gitignore`.
+
+### 4. Run
+
+```bash
+docker compose up
+```
+
+Or run a review locally without posting anything:
+
+```bash
+reviewly review <owner>/<repo> <pr_number> --dry-run
+```
+
+---
+
+## Per-repo configuration
+
+Add a `.reviewly.yml` to any repo where the app is installed:
+
+```yaml
+agents:
+  security: true
+  performance: true
+  test_coverage: true
+  style: false
+min_severity: medium        # don't comment below this level
+auto_fix: true              # open fix PRs for fixable findings
+max_fix_attempts: 3
+ignore_paths:
+  - "docs/**"
+  - "migrations/**"
+test_command: "pytest -q"
+```
+
+---
+
+## Evaluation
+
+Reviewly is evaluated on a labeled dataset built from real bug-fix commits (sourced from **BugsInPy** and **CVEfixes**), plus clean PRs to measure false alarms.
+
+- **Buggy commit** → run Reviewly on it as if it were a PR
+- **Fix commit** → tells us where the real bug was
+- A finding counts as correct if it points to the labeled file within a few lines of the bug
+
+```bash
+python eval/run_eval.py --agent all --dataset eval/dataset
+```
+
+### Results
+
+*To be filled in from real eval runs. These numbers are not yet measured.*
+
+| Agent | Precision | Recall | F1 | Avg cost / PR | Avg time / PR |
+|---|---|---|---|---|---|
+| Security | – | – | – | – | – |
+| Performance | – | – | – | – | – |
+| Combined | – | – | – | – | – |
+
+| Fixer | Value |
+|---|---|
+| Fixes attempted | – |
+| Fixes passing tests | – |
+| Avg attempts per fix | – |
+
+---
+
+## Safety and security
+
+- **Sandboxed execution:** PR code and fixes run in Docker with no network, CPU/memory/PID limits, a time limit, a non-root user and a read-only root filesystem.
+- **Verified webhooks:** every request is checked with HMAC-SHA256 against the webhook secret.
+- **Least privilege:** the GitHub App asks only for the permissions it needs.
+- **Cost limits:** a per-PR token and cost budget; very large diffs are skipped with a comment.
+- **Changed lines only:** reviewers comment only on code the PR changed.
+- **Fixes never auto-merge:** fix PRs always need a human to approve them.
+
+---
+
+## Roadmap
+
+See [ROADMAP.md](ROADMAP.md) for the full phase-by-phase plan.
+
+- [ ] Phase 0 — Foundations
+- [ ] Phase 1 — Hello GitHub App
+- [ ] Phase 2 — Security agent
+- [ ] Phase 3 — Evaluation harness
+- [ ] Phase 4 — Docker sandbox + Fixer
+- [ ] Phase 5 — More reviewers + Orchestrator
+- [ ] Phase 6 — Test-coverage agent
+- [ ] Phase 7 — Production hardening
+- [ ] Phase 8 — Polish and showcase
+
+---
+
+## License
+
+MIT
