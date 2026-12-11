@@ -1,0 +1,15 @@
+# Secrets: never commit these
+.env
+*.pem
+secrets/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.coverage
+dist/
+build/
