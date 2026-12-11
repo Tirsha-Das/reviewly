@@ -7,6 +7,26 @@ It assumes you are starting from zero. Every phase ends with something that **wo
 
 ---
 
+## Cost plan: $0 to build and run
+
+Reviewly is built to industry standard but runs for one user at no cost.
+
+- **Bring your own LLM.** Reviewly talks to every model through one OpenAI-compatible client. The provider is picked in `.env`, never in code:
+
+  | `LLM_PROVIDER` | Cost | Notes |
+  |---|---|---|
+  | `gemini` (default) | Free tier | Good quality, large context. Free-tier data may be used for training, so use it on your own repos only |
+  | `groq` | Free tier | Fast open models, lower review quality |
+  | `ollama` | Free, local | No key, private, needs a decent PC |
+  | `claude` | Paid API credit | Optional. A Claude Pro/Max chat plan does **not** include API usage |
+  | `none` | Free | Static tools only (Semgrep, Bandit, gitleaks), no LLM step |
+
+  Adding another OpenAI-compatible provider is one entry in a table, or set `LLM_BASE_URL` directly.
+- **Everything else is free and self-hosted:** GitHub App, Docker on your own machine, Semgrep/Bandit/gitleaks, public eval datasets, Postgres and Redis in Docker Compose, GitHub Actions (free on public repos).
+- **Free tiers are rate-limited, not billed.** Reviewly waits and retries on `429` instead of failing.
+
+---
+
 ## Overview
 
 | Phase | Name | What you have at the end | Time |
@@ -37,7 +57,7 @@ Phase 0 ─► 1 ─► 2 ─► 3 ─► 4 ─► 5 ─► 6 ─► 7 ─► 8
 - [ ] Install Python 3.12, `uv` (or `pip` + `venv`), Git, Docker Desktop / Docker Engine
 - [ ] Create the repo `reviewly` with this structure: `src/`, `tests/`, `eval/`, `README.md`, `pyproject.toml`
 - [ ] Set up `ruff` (lint/format) and `pytest`; write one test that passes
-- [ ] Get an LLM API key (e.g. Anthropic). Write `scripts/hello_llm.py`, which sends a prompt and prints the reply
+- [ ] Get a free LLM API key (Gemini or Groq), or install Ollama. Write `scripts/hello_llm.py`, which sends a prompt and prints the reply
 - [ ] Make the model return **JSON** that matches a Pydantic schema (structured output)
 - [ ] Run `docker run hello-world`, then `docker run python:3.12 python -c "print(1+1)"`
 - [ ] Read a diff: make a branch, change a file, run `git diff main`
@@ -80,6 +100,12 @@ Opening a PR in the playground repo produces a comment within a few seconds.
 **Goal:** one real agent that finds real problems.
 
 ### Tasks
+- [ ] **Provider-agnostic LLM client** (`reviewly/llm.py`): one OpenAI-compatible client, configured by `LLM_PROVIDER`, `LLM_API_KEY`, `LLM_MODEL` and optional `LLM_BASE_URL`
+  - Replace the `anthropic` dependency with `openai`, and move `scripts/hello_llm.py` and `.env.example` to the new settings
+  - Validate every reply against the `Finding` schema; retry once, then drop invalid output
+  - Retry with backoff on `429` (free-tier rate limits)
+  - `LLM_PROVIDER=none` skips the LLM step and posts static-tool findings only
+- [ ] **Budget limits from day one**: max files and max diff size per PR; skip oversized PRs with a polite comment
 - [ ] Define the shared **`Finding` schema** (all agents will use it):
   ```python
   class Finding(BaseModel):
@@ -119,7 +145,7 @@ This is the phase that sets the project apart from most portfolio projects, so d
   - Start from public datasets of real bug-fix commits: **BugsInPy** (Python bugs) and **CVEfixes** (security fixes)
   - For each case: the **buggy commit**, the **fix commit**, and the labeled file and lines of the bug
   - Add **clean cases** (normal PRs with no bug) so you can measure false alarms
-  - Target: 50 cases first, 150–200 later
+  - Target: **5 cases** (at least 1 clean case). Enough to prove the harness works; with 5 cases one miss moves recall by 20%, so read the numbers as a trend, not a verdict. Adding cases later needs no code change
 - [ ] Write `eval/run_eval.py`:
   1. Turn each buggy commit into a "fake PR" diff
   2. Run the agent(s) on it
@@ -128,6 +154,7 @@ This is the phase that sets the project apart from most portfolio projects, so d
 - [ ] Save every run to `eval/results/<date>_<git-sha>.json`
 - [ ] Generate a simple Markdown/HTML report comparing runs
 - [ ] Use the harness to tune: prompt changes, confidence threshold, which tools to include
+- [ ] `--provider` flag: run the same cases on Gemini, Groq, Ollama and `none`, and compare them in one table (all free)
 
 ### Metrics
 - **Precision** = true findings ÷ all findings → "how often is it right when it complains?"
@@ -148,6 +175,7 @@ Building datasets, evaluation methodology, precision/recall tradeoffs, experimen
 **Goal:** patches that are **proven** to work before any human sees them.
 
 ### 4a. Sandbox
+Plain `docker run` on your own machine (free; Docker Desktop is free for personal use). No paid sandbox service.
 - [ ] `sandbox/runner.py`: clone the PR branch into a temp dir and start a container from a per-language image
 - [ ] Safety limits (a must, because you're running untrusted code):
   - `--network none` (no internet)
@@ -160,6 +188,7 @@ Building datasets, evaluation methodology, precision/recall tradeoffs, experimen
 ### 4b. Fixer agent
 - [ ] Input: one `Finding` and the relevant file(s)
 - [ ] The agent loop, using **tool calls**: `read_file`, `write_file`, `run_tests`
+  - Check that the chosen provider/model supports tool calling; if not, the Fixer is skipped with a clear message
 - [ ] Rules:
   - run the **baseline** tests first. If they already fail, record that and don't blame the fix
   - apply the patch, run the tests, read the failures, retry (**max 3 attempts**)
@@ -227,12 +256,12 @@ A PR adding an untested function gets a follow-up PR with passing tests that rai
 ### Tasks
 - [ ] **Job queue**: the webhook replies `202` right away and pushes a job to Redis. A worker (`arq` or `RQ`) does the review
 - [ ] **Idempotency**: the same commit SHA is never reviewed twice; a new push cancels the old job
-- [ ] **Database** (SQLite → Postgres): store reviews, findings, fix attempts, costs
-- [ ] **Budgets**: max tokens/cost per PR, max files, skip huge diffs with a polite comment
+- [ ] **Database** (Postgres): store reviews, findings, fix attempts, token usage
+- [ ] **Budgets**: add max tokens per PR on top of the Phase 2 file/diff limits
 - [ ] **Observability**: structured logs, a trace per agent call (prompt, tokens, latency, cost)
 - [ ] **GitHub Check Run**: show "Reviewly review — 3 issues" in the PR checks tab
 - [ ] **Security of the app itself**: secrets in env/secret manager, minimum permissions, rate limiting, never log secrets
-- [ ] **Deploy**: Docker Compose (api + worker + redis + postgres) on a small VM or a platform such as Fly.io / Railway / AWS
+- [ ] **Deploy**: Docker Compose (api + worker + redis + postgres), all self-hosted on your own machine with smee.io relaying webhooks. Free. Moving to a VM later is the same Compose file
 - [ ] CI with GitHub Actions: lint + tests + a small eval smoke test on every push
 
 ### You'll learn
@@ -277,4 +306,5 @@ A recruiter can understand the project in 60 seconds from the README and see it 
 4. **Commenting on unchanged lines.** Authors hate it, and it ruins precision.
 5. **Trusting a fix without baseline tests.** Always run the tests before *and* after.
 6. **Committing secrets.** Add `.env` and `*.pem` to `.gitignore` on day one.
-7. **No cost limits.** One huge PR can burn your API budget.
+7. **No cost limits.** One huge PR can burn your free-tier quota (or paid credit). Limits start in Phase 2.
+8. **Hard-coding one LLM provider.** Keep the provider in `.env` so anyone can bring their own key.
