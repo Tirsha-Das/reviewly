@@ -3,6 +3,7 @@ import json
 
 import httpx
 
+from reviewly import handlers
 from reviewly.github.client import make_http_client
 from reviewly.handlers import handle_pull_request, hello_comment
 
@@ -73,3 +74,12 @@ def test_ignores_closed_pr(rsa_keys) -> None:
 
 def test_singular_wording() -> None:
     assert hello_comment(1) == "👋 Reviewly saw 1 changed file."
+
+
+def test_background_failure_is_logged_not_raised(app_env, monkeypatch, caplog) -> None:
+    async def boom(*args) -> None:
+        raise RuntimeError("GitHub is down")
+
+    monkeypatch.setattr(handlers, "handle_pull_request", boom)
+    asyncio.run(handlers.process_pull_request(pr_payload()))
+    assert "Failed to handle pull_request event" in caplog.text
