@@ -101,7 +101,7 @@ Opening a PR in the playground repo produces a comment within a few seconds.
 
 ### Tasks
 - [ ] **Provider-agnostic LLM client** (`reviewly/llm.py`): one OpenAI-compatible client, configured by `LLM_PROVIDER`, `LLM_API_KEY`, `LLM_MODEL` and optional `LLM_BASE_URL`
-  - Replace the `anthropic` dependency with `openai`, and move `scripts/hello_llm.py` and `.env.example` to the new settings
+  - Move the provider table from `scripts/hello_llm.py` into this module (the switch from `anthropic` to `openai` was done in Phase 0)
   - Validate every reply against the `Finding` schema; retry once, then drop invalid output
   - Retry with backoff on `429` (free-tier rate limits)
   - `LLM_PROVIDER=none` skips the LLM step and posts static-tool findings only
