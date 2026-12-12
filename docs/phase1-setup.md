@@ -85,9 +85,15 @@ Check http://localhost:8000/health shows `{"status":"ok"}`.
 
 ## If it doesn't work
 
-| Symptom | Likely cause |
-|---|---|
-| Server log shows `401` | The webhook secret in `.env` doesn't match the one on the app |
-| Nothing in the server log | smee client isn't running, or the app's Webhook URL is wrong. Check **App → Advanced → Recent Deliveries** |
-| `401 Bad credentials` when getting the token | Wrong App ID or wrong `.pem` file |
-| `403 Resource not accessible by integration` | The app lacks *Pull requests: Read & write*. After changing permissions, accept them under the installation settings |
+| Symptom | Likely cause | Fix |
+|---|---|---|
+| Server log shows `401` | The webhook secret in `.env` doesn't match the one on the app | Paste the `.env` value into the app's Webhook secret, save, then **Redeliver** |
+| Nothing in the server log | smee client isn't running, or the app's Webhook URL is wrong | Compare the two URLs. Check **App → Advanced → Recent Deliveries** |
+| `401 Bad credentials` when getting the token | Wrong App ID or wrong `.pem` file | Copy the App ID again; generate a new private key |
+| `403 Resource not accessible by integration` | The app lacks *Pull requests: Read & write* | Change the permission, then accept it under the installation settings |
+| `404` when getting the token | The app isn't installed on that repo | **Install App** → pick the repo |
+| `Address already in use` on port 8000 | An old server is still running | Close it, or use `--port 8001` and change the smee `--target` to match |
+
+**Retry without a new PR:** App page → **Advanced → Recent Deliveries** → click a delivery → **Redeliver**.
+
+**Stop everything:** press Ctrl+C in the smee and uvicorn terminals.
