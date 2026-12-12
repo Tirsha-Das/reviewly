@@ -79,7 +79,7 @@ Plain code (not LLMs) handles the webhooks, diff parsing, sandbox execution, Git
 | Language | Python 3.12 |
 | Web server | FastAPI + Uvicorn |
 | GitHub integration | GitHub App (JWT + installation tokens), REST API |
-| LLM | Anthropic Claude API (model configurable per agent), with tool use and structured JSON output |
+| LLM | Bring your own: Gemini, Groq or Ollama through one OpenAI-compatible client, with structured JSON output |
 | Static analysis | Semgrep, Bandit, gitleaks, Ruff |
 | Sandbox | Docker (Docker SDK for Python) |
 | Queue | Redis + `arq` |
@@ -135,7 +135,7 @@ reviewly/
 - Python 3.12+
 - Docker
 - A GitHub account (to create a GitHub App)
-- An Anthropic API key
+- A free LLM API key ([Gemini](https://aistudio.google.com/apikey) or [Groq](https://console.groq.com/keys)), or [Ollama](https://ollama.com) installed locally
 
 ### 1. Clone and install
 
@@ -179,7 +179,8 @@ cp .env.example .env
 GITHUB_APP_ID=123456
 GITHUB_PRIVATE_KEY_PATH=./secrets/reviewly.pem
 GITHUB_WEBHOOK_SECRET=change-me
-ANTHROPIC_API_KEY=sk-ant-...
+LLM_PROVIDER=gemini
+LLM_API_KEY=your-key
 REDIS_URL=redis://localhost:6379
 DATABASE_URL=sqlite:///./reviewly.db
 MAX_COST_PER_PR_USD=0.50
