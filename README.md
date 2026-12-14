@@ -187,6 +187,7 @@ LLM_PROVIDER=gemini          # gemini | groq | ollama | claude | none
 LLM_API_KEY=your-key-here
 MAX_FILES=50
 MAX_DIFF_LINES=2000
+MAX_INLINE_COMMENTS=10       # inline comments on the top N findings; the summary lists all
 MAX_FIXES_PER_PR=1           # Fixer: fix the top finding per PR (0 = off; needs Docker)
 REDIS_URL=redis://localhost:6379
 DATABASE_URL=sqlite:///./reviewly.db
@@ -224,35 +225,35 @@ The sandbox installs the repo's dependencies when it builds the image, then runs
 
 ## Per-repo configuration
 
-Add a `.reviewly.yml` to any repo where the app is installed:
+Add a `.reviewly.yml` to any repo where the app is installed. Every key is optional; Reviewly reads it from the PR's **base** branch, so a PR can't turn off its own review:
 
 ```yaml
-agents:
-  security: true
-  performance: true
-  test_coverage: true
-  style: false
-min_severity: medium        # don't comment below this level
-auto_fix: true              # open fix PRs for fixable findings
-max_fix_attempts: 3
-ignore_paths:
+agents:                     # every agent is on unless turned off here
+  style: false              # security | performance | style
+min_severity: medium        # don't report below this level
+ignore_paths:               # glob patterns; matching files are not reviewed
   - "docs/**"
-  - "migrations/**"
-test_command: "pytest -q"
+  - "vendor/*"
+auto_fix: false             # never open fix PRs here, even if MAX_FIXES_PER_PR > 0
+rules:                      # extra rules for the Style/Architecture agent
+  - "Views never import from the db package directly."
 ```
+
+The Orchestrator also routes by file kind on its own: docs go only to the Style agent, config files only to Security, tests skip Performance, and migrations skip Style. Files whose path looks like auth code are marked high priority for the Security agent.
 
 ---
 
 ## Evaluation
 
-Reviewly is measured on a labeled dataset in `eval/dataset/`: real security fixes from open-source Python projects (CVE/GHSA advisories, the source **CVEfixes** uses), plus clean PRs to measure false alarms. Each case is a fake PR that goes through the same review code as a real one.
+Reviewly is measured on a labeled dataset in `eval/dataset/`: real security fixes from open-source Python projects (CVE/GHSA advisories, the source **CVEfixes** uses), small synthetic PRs for the Performance and Style agents, plus clean PRs to measure false alarms. Each case is a fake PR that goes through the same review code as a real one.
 
 - **Fix commit, reversed** → a PR that introduces the bug; Reviewly reviews it
 - **Labeled lines** → where the bug is in that PR
 - A finding counts as correct if it is in the labeled file within 3 lines of the bug (`--tolerance`)
 
 ```bash
-python eval/run_eval.py                              # provider from .env
+python eval/run_eval.py                              # all agents; provider from .env
+python eval/run_eval.py --agent performance          # one agent, scored on its own labeled bugs
 python eval/run_eval.py --provider none gemini groq  # compare providers (keys: GEMINI_API_KEY, GROQ_API_KEY)
 python eval/run_eval.py --min-confidence 0.5         # try a confidence threshold
 ```
