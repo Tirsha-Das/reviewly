@@ -11,7 +11,7 @@ from reviewly.config import Settings
 from reviewly.diff import FileDiff, parse_pr_files
 from reviewly.findings import Finding, rank
 from reviewly.github.client import GitHubClient
-from reviewly.llm import make_llm
+from reviewly.llm import LLM, make_llm
 from reviewly.static_tools import run_static_tools
 
 log = logging.getLogger(__name__)
@@ -103,6 +103,20 @@ async def _download(github: GitHubClient, repo: str, sha: str, diffs: list[FileD
         target.write_text(content)
 
 
+async def find_issues(diffs: list[FileDiff], root: Path, llm: LLM | None) -> list[Finding]:
+    """Scan the PR's files under root, ask the Security agent, keep findings on added lines.
+
+    This is the review itself, without GitHub: the eval harness calls it on its fake PRs.
+    Returns the findings ranked most severe first.
+    """
+    tool_findings = await asyncio.to_thread(run_static_tools, root)
+    found = await security.review(diffs, tool_findings, llm)
+    # Only report lines this PR added: old code isn't the author's fault.
+    # shortcut: no de-duplication across tools, the Phase 5 orchestrator merges duplicates.
+    by_path = {d.path: d for d in diffs}
+    return [f for f in rank(found) if first_changed_line(f, by_path) is not None]
+
+
 async def review_pull_request(
     github: GitHubClient, repo: str, pr_number: int, settings: Settings
 ) -> Review:
@@ -116,19 +130,12 @@ async def review_pull_request(
     diffs = parse_pr_files(files)
     with tempfile.TemporaryDirectory(prefix="reviewly-") as tmp:
         await _download(github, repo, head_sha, diffs, Path(tmp))
-        tool_findings = await asyncio.to_thread(run_static_tools, Path(tmp))
+        findings = await find_issues(diffs, Path(tmp), make_llm(settings))
 
-    found = await security.review(diffs, tool_findings, make_llm(settings))
-
-    # Only comment on lines this PR added: old code isn't the author's fault.
-    # shortcut: no de-duplication across tools, the Phase 5 orchestrator merges duplicates.
     by_path = {d.path: d for d in diffs}
-    review = Review(head_sha=head_sha)
-    for finding in rank(found):
+    review = Review(head_sha=head_sha, findings=findings)
+    for finding in findings:
         line = first_changed_line(finding, by_path)
-        if line is None:
-            continue
-        review.findings.append(finding)
         review.comments.append(
             {"path": finding.file, "line": line, "side": "RIGHT", "body": format_comment(finding)}
         )

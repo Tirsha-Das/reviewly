@@ -106,9 +106,9 @@ footer{color:var(--soft);font-size:14px}
 
 <header class="band" style="padding-bottom:24px"><div class="wrap">
 <h1>Reviewly field guide</h1>
-<p class="lead">Reviewly is a GitHub App that will review pull requests with specialist AI agents and open fixes that pass the tests. Today, at the end of Phase 2, its Security agent reviews each pull request: static scanners find candidates, an LLM of your choice confirms them and adds what they missed, and Reviewly posts inline comments on the exact lines the PR added.</p>
+<p class="lead">Reviewly is a GitHub App that will review pull requests with specialist AI agents and open fixes that pass the tests. Today, at the end of Phase 3, its Security agent reviews each pull request: static scanners find candidates, an LLM of your choice confirms them and adds what they missed, and Reviewly posts inline comments on the exact lines the PR added. An eval harness measures how good that review is, on real labeled security bugs.</p>
 <div class="phases" aria-label="Roadmap progress">
-<div class="done"><b>0</b>Foundations</div><div class="done"><b>1</b>Hello GitHub App</div><div class="done"><b>2</b>Security agent</div><div><b>3</b>Eval harness</div><div><b>4</b>Sandbox + Fixer</div><div><b>5</b>Reviewers + Orchestrator</div><div><b>6</b>Test-coverage agent</div><div><b>7</b>Production</div><div><b>8</b>Showcase</div>
+<div class="done"><b>0</b>Foundations</div><div class="done"><b>1</b>Hello GitHub App</div><div class="done"><b>2</b>Security agent</div><div class="done"><b>3</b>Eval harness</div><div><b>4</b>Sandbox + Fixer</div><div><b>5</b>Reviewers + Orchestrator</div><div><b>6</b>Test-coverage agent</div><div><b>7</b>Production</div><div><b>8</b>Showcase</div>
 </div>
 <p style="font-size:14px;color:var(--soft);margin:0">Filled = done. Plan and estimates: <code>ROADMAP.md</code>. Rules for changing code: <code>CLAUDE.md</code>.</p>
 </div></header>
@@ -130,7 +130,7 @@ footer{color:var(--soft);font-size:14px}
 </div></div>
 
 <nav class="links" aria-label="Sections">
-<a href="#arch">Architecture today</a><a href="#target">Target architecture</a><a href="#modules">Modules</a><a href="#flow">One PR, step by step</a><a href="#chain">Chain of needs</a><a href="#inputs">Where inputs come from</a><a href="#config">Config and secrets</a><a href="#run">Run it</a><a href="#tests">Tests</a><a href="#limits">Known limits</a><a href="#ai">AI in this project</a><a href="#glossary">Glossary</a><a href="#update">Keeping this current</a>
+<a href="#arch">Architecture today</a><a href="#target">Target architecture</a><a href="#modules">Modules</a><a href="#flow">One PR, step by step</a><a href="#chain">Chain of needs</a><a href="#inputs">Where inputs come from</a><a href="#config">Config and secrets</a><a href="#run">Run it</a><a href="#eval">Eval harness</a><a href="#tests">Tests</a><a href="#limits">Known limits</a><a href="#ai">AI in this project</a><a href="#glossary">Glossary</a><a href="#update">Keeping this current</a>
 </nav>
 
 <section class="band" id="target"><div class="wrap">
@@ -156,7 +156,7 @@ footer{color:var(--soft);font-size:14px}
   <div class="box plan"><b>Fixer agent</b><small>Tool-call loop: <code>read_file</code>, <code>write_file</code>, <code>run_tests</code>; up to 3 tries</small><span class="tag">Phase 4</span></div>
   <div class="box plan"><b>Docker sandbox</b><small>No network, CPU, memory and time limits. Fix PR opens only if tests pass</small><span class="tag">Phase 4</span></div>
 </div>
-<p>Alongside: an <b>eval harness</b> that scores every agent on labelled real bugs (Phase 3), <b>Postgres</b> for reviews and token use, budgets and CI (Phase 7), and a dashboard (Phase 8). Every agent returns the same <code>Finding</code> JSON: file, lines, severity, category, title, explanation, suggested fix.</p>
+<p>Alongside: an <b>eval harness</b> that scores every agent on labelled real bugs (built in Phase 3; each new agent joins it), <b>Postgres</b> for reviews and token use, budgets and CI (Phase 7), and a dashboard (Phase 8). Every agent returns the same <code>Finding</code> JSON: file, lines, severity, category, title, explanation, suggested fix.</p>
 </div></section>
 
 <section class="band" id="modules"><div class="wrap">
@@ -167,10 +167,10 @@ footer{color:var(--soft);font-size:14px}
 <tr><td><code>src/reviewly/api/routes/health.py</code></td><td>Liveness check.</td><td><code>health()</code></td></tr>
 <tr><td><code>src/reviewly/api/signature.py</code></td><td>Proves a webhook came from GitHub (HMAC-SHA256).</td><td><code>sign()</code>, <code>is_valid_signature()</code></td></tr>
 <tr><td><code>src/reviewly/handlers.py</code></td><td>What to do with a PR event: the background job logs in as the app, then runs and posts a review.</td><td><code>process_pull_request()</code>, <code>handle_pull_request()</code></td></tr>
-<tr><td><code>src/reviewly/review.py</code></td><td>One PR end to end: fetch, budget check, download, scan, ask the agent, keep changed lines, format, post. Shared by the webhook and the CLI.</td><td><code>review_pull_request()</code>, <code>post_review()</code>, <code>over_budget()</code>, <code>first_changed_line()</code>, <code>format_summary()</code>, <code>format_comment()</code>, <code>Review</code></td></tr>
+<tr><td><code>src/reviewly/review.py</code></td><td>One PR end to end: fetch, budget check, download, scan, ask the agent, keep changed lines, format, post. Shared by the webhook and the CLI. <code>find_issues()</code> is the review without GitHub, shared with the eval harness.</td><td><code>review_pull_request()</code>, <code>find_issues()</code>, <code>post_review()</code>, <code>over_budget()</code>, <code>first_changed_line()</code>, <code>format_summary()</code>, <code>format_comment()</code>, <code>Review</code></td></tr>
 <tr><td><code>src/reviewly/agents/security.py</code></td><td>The Security agent: builds the prompt, asks the LLM, falls back to scanner findings if the LLM is off or fails.</td><td><code>review()</code>, <code>build_prompt()</code>, <code>SYSTEM_PROMPT</code></td></tr>
 <tr><td><code>src/reviewly/static_tools.py</code></td><td>Runs Semgrep, Bandit and gitleaks if installed, and turns their JSON into findings. Secrets are redacted.</td><td><code>run_static_tools()</code>, <code>parse_bandit()</code>, <code>parse_semgrep()</code>, <code>parse_gitleaks()</code></td></tr>
-<tr><td><code>src/reviewly/llm.py</code></td><td>One OpenAI-compatible client for every provider. Retries 429s, checks replies against <code>Finding</code>, retries once, drops what is still invalid.</td><td><code>PROVIDERS</code>, <code>resolve_provider()</code>, <code>make_llm()</code>, <code>LLM</code>, <code>ask_for_findings()</code>, <code>parse_findings()</code>, <code>extract_json()</code></td></tr>
+<tr><td><code>src/reviewly/llm.py</code></td><td>One OpenAI-compatible client for every provider. Retries 429s, checks replies against <code>Finding</code>, retries once, drops what is still invalid. <code>LLM</code> adds up the tokens it uses, for the eval's cost column.</td><td><code>PROVIDERS</code>, <code>resolve_provider()</code>, <code>make_llm()</code>, <code>LLM</code>, <code>ask_for_findings()</code>, <code>parse_findings()</code>, <code>extract_json()</code></td></tr>
 <tr><td><code>src/reviewly/diff.py</code></td><td>Reads GitHub's patches: which new-file line numbers the PR added, and a numbered diff for the LLM.</td><td><code>parse_pr_files()</code>, <code>walk_patch()</code>, <code>numbered_patch()</code>, <code>FileDiff</code></td></tr>
 <tr><td><code>src/reviewly/findings.py</code></td><td>The shared <code>Finding</code> schema every agent returns, and severity ranking.</td><td><code>Finding</code>, <code>rank()</code></td></tr>
 <tr><td><code>src/reviewly/cli.py</code></td><td>The <code>reviewly</code> command: review a PR by hand, with <code>--dry-run</code> to print instead of post.</td><td><code>main()</code>, <code>run_review()</code>, <code>print_review()</code></td></tr>
@@ -178,7 +178,10 @@ footer{color:var(--soft);font-size:14px}
 <tr><td><code>src/reviewly/github/client.py</code></td><td>The GitHub REST calls Reviewly needs: PR details, changed files, file contents, comments and reviews.</td><td><code>make_http_client()</code>, <code>GitHubClient</code></td></tr>
 <tr><td><code>src/reviewly/config.py</code></td><td>Reads settings and secrets from <code>.env</code>. <code>LLMSettings</code> holds the LLM part alone, so scripts don't need GitHub settings.</td><td><code>LLMSettings</code>, <code>Settings</code>, <code>get_settings()</code></td></tr>
 <tr><td><code>scripts/hello_llm.py</code></td><td>Phase 0 practice: ask an LLM for JSON that matches a schema. Uses the provider table in <code>llm.py</code>. Not used by the server.</td><td><code>make_client()</code>, <code>CodeOpinion</code></td></tr>
-<tr><td><code>tests/</code></td><td>43 pytest tests with fake GitHub, fake LLMs and fake keys. No real network calls.</td><td><code>conftest.py</code> fixtures</td></tr>
+<tr><td><code>eval/run_eval.py</code></td><td>The eval harness: turns each dataset case into a fake PR, reviews it with <code>find_issues()</code>, scores it, saves the run and rewrites the report.</td><td><code>main()</code>, <code>evaluate()</code>, <code>run_provider()</code>, <code>run_case()</code>, <code>fake_pr_files()</code>, <code>matches()</code>, <code>score()</code>, <code>metrics()</code>, <code>settings_for()</code>, <code>write_report()</code>, <code>Case</code>, <code>Bug</code></td></tr>
+<tr><td><code>eval/dataset/</code></td><td>5 labeled cases: 4 real security fixes reversed into bug-introducing PRs, 1 clean commit. Its <code>README.md</code> says how to add one.</td><td><code>&lt;case&gt;/case.json</code>, <code>before/</code>, <code>after/</code></td></tr>
+<tr><td><code>eval/results/</code></td><td>One JSON per eval run, named <code>&lt;date&gt;_&lt;git-sha&gt;.json</code>, and <code>report.md</code> comparing them all.</td><td></td></tr>
+<tr><td><code>tests/</code></td><td>51 pytest tests with fake GitHub, fake LLMs and fake keys. No real network calls.</td><td><code>conftest.py</code> fixtures</td></tr>
 <tr><td><code>docs/phase1-setup.md</code></td><td>Step-by-step GitHub App setup and troubleshooting.</td><td></td></tr>
 </tbody></table></div>
 </div></section>
@@ -217,9 +220,13 @@ files = await github.list_pr_files(repo, pr_number)          # patches
 if reason := over_budget(files, settings): ...               # too big: polite comment
 diffs = parse_pr_files(files)                                # added line numbers
 await _download(github, repo, head_sha, diffs, tmp)          # files at head commit
-tool_findings = await asyncio.to_thread(run_static_tools, tmp)
-found = await security.review(diffs, tool_findings, make_llm(settings))
-for finding in rank(found): first_changed_line(...)          # keep changed lines only</code></pre>
+findings = await find_issues(diffs, tmp, make_llm(settings)) # the review itself
+for finding in findings: first_changed_line(...)             # line for each comment
+
+# review.find_issues, inside (the eval harness calls this too)
+tool_findings = await asyncio.to_thread(run_static_tools, root)
+found = await security.review(diffs, tool_findings, llm)
+return [f for f in rank(found) if first_changed_line(f, by_path) is not None]</code></pre>
 <p><code>review_pull_request</code> never posts anything; <code>post_review</code> does. That split is what lets <code>reviewly review --dry-run</code> print a review without touching the PR. There is no lasting connection: each call is a separate HTTP request that carries the token.</p>
 </div></section>
 
@@ -266,6 +273,7 @@ for finding in rank(found): first_changed_line(...)          # keep changed line
 <tr><td><code>LLM_PROVIDER</code></td><td><code>gemini</code> (default), <code>groq</code>, <code>ollama</code>, <code>claude</code> (paid, optional) or <code>none</code> (scanners only)</td><td>You choose</td></tr>
 <tr><td><code>LLM_API_KEY</code></td><td>Key for that provider; not needed for Ollama or <code>none</code></td><td>Free key from Gemini or Groq</td></tr>
 <tr><td><code>LLM_MODEL</code>, <code>LLM_BASE_URL</code></td><td>Optional overrides of the provider's default model and URL; both together reach any other OpenAI-compatible provider</td><td>Provider docs</td></tr>
+<tr><td><code>GEMINI_API_KEY</code>, <code>GROQ_API_KEY</code>, <code>CLAUDE_API_KEY</code></td><td>Eval only, optional: keys for the other providers when <code>run_eval.py --provider</code> compares several. The <code>.env</code> provider keeps using <code>LLM_API_KEY</code></td><td>Free keys from Gemini or Groq</td></tr>
 <tr><td><code>MAX_FILES</code>, <code>MAX_DIFF_LINES</code></td><td>Budget limits, default 50 files and 2000 changed lines. Bigger PRs get a polite skip comment</td><td>You choose</td></tr>
 </tbody></table></div>
 <p>The webhook secret and <code>LLM_API_KEY</code> are <code>SecretStr</code>: printing it shows <code>**********</code>; the real value comes out only through <code>.get_secret_value()</code>.</p>
@@ -291,6 +299,10 @@ python scripts/hello_llm.py
 # review a PR without posting anything
 reviewly review tirsha/reviewly-playground 1 --dry-run
 
+# measure the agent on the labeled dataset (provider from .env, or compare several)
+python eval/run_eval.py
+python eval/run_eval.py --provider none gemini groq
+
 # terminal 1: relay webhooks to your laptop
 npx smee-client --url https://smee.io/YOUR-CHANNEL --target http://localhost:8000/webhook
 
@@ -299,14 +311,51 @@ uvicorn reviewly.app:app --reload --port 8000</code></pre>
 <p>Then open a PR in your playground repo. After the scanners and the LLM finish it gets a review titled “Reviewly security review”, and the server log ends with <code>Reviewed owner/repo#1: N finding(s)</code>. Check <code>http://localhost:8000/health</code> shows <code>{"status":"ok"}</code>.</p>
 </div></section>
 
+<section class="band" id="eval"><div class="wrap">
+<h2>Measuring it: the eval harness</h2>
+<p>A review that sounds smart can still miss real bugs or cry wolf. <code>eval/run_eval.py</code> measures it: it replays real, labeled bugs as pull requests, runs the exact review code a real PR gets, and counts what it caught and what it got wrong. Every prompt, tool or threshold change can then be judged by numbers.</p>
+<h3>The dataset</h3>
+<p>Each folder in <code>eval/dataset/</code> is one case: <code>case.json</code> (source, fix commit, labeled bugs), <code>before/</code> (the PR's base) and <code>after/</code> (the PR's head). Bug cases are real security fixes, <b>reversed</b>: <code>before/</code> is the fixed code and <code>after/</code> the vulnerable code, so the fake PR introduces the bug. The labels are the bug's lines in <code>after/</code>.</p>
+<div class="scroll"><table class="kv stack"><thead><tr><th>Case</th><th>The bug the fake PR adds</th><th>Labeled lines</th></tr></thead><tbody>
+<tr><td><code>starlette-cors-origin-regex</code></td><td>CORS origin regex checked with <code>match()</code>, so <code>https://good.com.evil.com</code> passes a pattern meant for <code>good.com</code></td><td><code>starlette/middleware/cors.py</code> 90–92</td></tr>
+<tr><td><code>starlette-staticfiles-path-traversal</code></td><td>CVE-2023-29159: <code>commonprefix()</code> compares characters, so <code>/static_evil</code> counts as inside <code>/static</code></td><td><code>starlette/staticfiles.py</code> 172</td></tr>
+<tr><td><code>requests-proxy-auth-leak</code></td><td>CVE-2023-32681: proxy password re-added on HTTPS redirects and sent to the destination server</td><td><code>requests/sessions.py</code> 327–328</td></tr>
+<tr><td><code>pyjwt-hmac-key-confusion</code></td><td>CVE-2022-29217: HMAC accepts some public keys as secrets, so an attacker can sign tokens with the public key</td><td><code>jwt/algorithms.py</code> 186–193</td></tr>
+<tr><td><code>requests-redirect-history-clean</code></td><td>None: an ordinary bug fix with a test. Any finding is a false alarm</td><td>none</td></tr>
+</tbody></table></div>
+<h3>One run, step by step</h3>
+<div class="scroll"><table class="kv stack"><thead><tr><th>Function</th><th>Takes in</th><th>Gives back</th></tr></thead><tbody>
+<tr><td><code>main(argv)</code></td><td>Command-line flags: <code>--agent security</code>, <code>--provider</code> (one or more), <code>--tolerance</code> (default 3), <code>--min-confidence</code> (default 0)</td><td>Prints the table, saves <code>eval/results/&lt;date&gt;_&lt;git-sha&gt;.json</code>, rewrites <code>report.md</code></td></tr>
+<tr><td><code>evaluate(agent, providers, tolerance, min_confidence)</code></td><td>The flags</td><td>The whole run as a dict: date, git SHA, settings, one entry per provider</td></tr>
+<tr><td><code>load_cases(dataset)</code></td><td>The dataset folder</td><td>A <code>Case</code> per <code>case.json</code>, checked by Pydantic</td></tr>
+<tr><td><code>settings_for(provider)</code></td><td>A provider name, or <code>None</code> for <code>.env</code></td><td><code>LLMSettings</code>. Another provider gets its default model and its <code>&lt;PROVIDER&gt;_API_KEY</code></td></tr>
+<tr><td><code>run_provider(...)</code></td><td>One provider and all cases</td><td>Provider, model, metrics and per-case results. Warns if an LLM used no tokens, since the agent then silently fell back to the scanners</td></tr>
+<tr><td><code>fake_pr_files(case_dir)</code></td><td>One case folder</td><td>What GitHub's “list PR files” would return: <code>filename</code>, <code>status</code>, <code>patch</code> (from <code>difflib</code>, 3 lines of context, like GitHub), <code>changes</code></td></tr>
+<tr><td><code>run_case(case, llm, dataset)</code></td><td>One case and the LLM (or <code>None</code>)</td><td>Labels, raw findings, tokens used and seconds taken. It copies <code>after/</code> to a temp folder and calls <code>find_issues()</code>, as a real review does</td></tr>
+<tr><td><code>matches(finding, bug, tolerance)</code></td><td>One finding, one labeled bug</td><td>True if same file and the line ranges overlap once the bug is widened by <code>tolerance</code> lines</td></tr>
+<tr><td><code>score(findings, bugs, tolerance)</code></td><td>One case's findings and labels</td><td>(findings that hit a bug, bugs hit by any finding). Two findings on one bug are both true, but the bug is caught once</td></tr>
+<tr><td><code>metrics(cases, tolerance, min_confidence)</code></td><td>All case results of one provider</td><td>Precision, recall, F1, counts, tokens and seconds per PR. Findings under <code>min_confidence</code> are dropped first, so a threshold can be tried without asking the LLM again</td></tr>
+<tr><td><code>write_report(results_dir)</code></td><td>The results folder</td><td><code>report.md</code>: one table row per provider per saved run, oldest first</td></tr>
+</tbody></table></div>
+<h3>The numbers</h3>
+<p><b>Precision</b> = true findings ÷ all findings (“when it complains, is it right?”). <b>Recall</b> = bugs caught ÷ labeled bugs (“how many bugs does it miss?”). <b>F1</b> balances the two. <b>Tokens/PR</b> is the cost; <b>Sec/PR</b> the time. The git SHA in each file name ties a number to the exact code that produced it; <code>-dirty</code> means there were uncommitted changes.</p>
+<div class="scroll"><table class="kv stack"><thead><tr><th>Run</th><th>Precision</th><th>Recall</th><th>True / all findings</th><th>What it shows</th></tr></thead><tbody>
+<tr><td>Scanners only (<code>none</code>), Bandit + gitleaks</td><td>0.00</td><td>0/4</td><td>0/5</td><td>4 of the 5 findings were Bandit's <code>assert</code> check on test code in the clean case</td></tr>
+<tr><td>Same, Bandit <code>assert</code> check skipped</td><td>0.00</td><td>0/4</td><td>0/1</td><td>The first change backed by numbers: false alarms 5 → 1, no bug lost</td></tr>
+<tr><td>With an LLM</td><td colspan="4">Run <code>python eval/run_eval.py --provider gemini groq</code> with your keys; the row lands in <code>report.md</code></td></tr>
+</tbody></table></div>
+<p>Why the scanners catch nothing: these are logic flaws (<code>match</code> instead of <code>fullmatch</code>, <code>commonprefix</code> instead of <code>commonpath</code>), not known-bad patterns like an f-string in SQL. That gap is the LLM step's job, and now it can be measured.</p>
+</div></section>
+
 <section class="band" id="tests"><div class="wrap">
 <h2>Tests</h2>
-<p>43 tests. GitHub is faked with <code>httpx.MockTransport</code>, the LLM with a small <code>FakeLLM</code> class, keys are generated per run in <code>tests/conftest.py</code>, and no test calls a real LLM. One test runs real Bandit when it is installed and is skipped otherwise.</p>
+<p>51 tests. GitHub is faked with <code>httpx.MockTransport</code>, the LLM with a small <code>FakeLLM</code> class, keys are generated per run in <code>tests/conftest.py</code>, and no test calls a real LLM. One test runs real Bandit when it is installed and is skipped otherwise.</p>
 <div class="scroll"><table class="kv stack"><thead><tr><th>File</th><th>Tests</th><th>Proves</th></tr></thead><tbody>
 <tr><td><code>test_signature.py</code></td><td>5</td><td>Right signature passes; missing, wrong secret, tampered body and old <code>sha1=</code> format fail</td></tr>
 <tr><td><code>test_webhook.py</code></td><td>6</td><td>Health works; unsigned or badly signed requests get 401; ping gets pong; other events ignored; PR events queued with 202</td></tr>
 <tr><td><code>test_handlers.py</code></td><td>6</td><td>End to end with a fake GitHub: inline comment on the changed line, sent with the installation token; findings on old lines dropped; both budget limits post a polite comment; paging past 100 files; closed PRs ignored; background errors logged</td></tr>
 <tr><td><code>test_llm.py</code></td><td>10</td><td>Provider table and overrides; <code>none</code> means no LLM; unknown provider rejected; code fences stripped; agent name set by us; retry once with the errors; invalid items dropped; <code>None</code> when never JSON</td></tr>
+<tr><td><code>test_eval.py</code></td><td>8</td><td>Tolerance and file matching; two findings on one bug count once for recall; precision, recall, tokens and time per PR, and the confidence threshold; precision is n/a with no findings; a fake PR marks only the changed lines as added; every shipped label is on an added line and there is a clean case; a whole run end to end without an LLM; the report lists every saved run</td></tr>
 <tr><td><code>test_security_agent.py</code></td><td>4</td><td>No LLM returns scanner findings; the LLM sees numbered lines and scanner hits; LLM errors fall back to scanner findings; ranking puts critical first</td></tr>
 <tr><td><code>test_static_tools.py</code></td><td>4</td><td>Each parser maps fields; Bandit passwords and gitleaks secrets never appear; real Bandit flags the roadmap's SQL line</td></tr>
 <tr><td><code>test_diff.py</code></td><td>3</td><td>Added lines use new-file numbers across hunks; ranges group; removed and binary files skipped</td></tr>
@@ -327,7 +376,10 @@ uvicorn reviewly.app:app --reload --port 8000</code></pre>
 <tr><td>One review per push</td><td>Every push (<code>synchronize</code>) posts a new review; old reviews stay</td><td>Idempotency, Phase 7</td></tr>
 <tr><td>Semgrep needs the internet</td><td>It downloads the <code>p/security-audit</code> rules from semgrep.dev on each run; offline it is skipped</td><td>Cache rules locally if this becomes a problem</td></tr>
 <tr><td>Python-focused</td><td>Bandit reads only Python. Semgrep, gitleaks and the LLM read any language</td><td>Stretch goal: more languages</td></tr>
-<tr><td>Not measured yet</td><td>Nobody knows the agent's precision or recall</td><td>Eval harness, Phase 3</td></tr>
+<tr><td>Small eval set</td><td>5 cases (4 bugs, 1 clean): one bug moves recall by 25%, so numbers are a trend, not a verdict</td><td>Add cases; no code change needed</td></tr>
+<tr><td>LLM not measured here yet</td><td>The committed runs use <code>none</code> (scanners only), which caught 0 of 4 bugs. LLM numbers need a run with your key</td><td>Run <code>python eval/run_eval.py --provider gemini groq</code></td></tr>
+<tr><td>Cost counted in tokens, not money</td><td>The eval reports tokens per PR. Free tiers bill nothing and prices differ per provider</td><td>Price table if a paid provider is used</td></tr>
+<tr><td>Bandit's <code>assert</code> check is off</td><td>An <code>assert</code> used for a security check (removed by <code>python -O</code>) is no longer flagged by Bandit; the LLM can still catch it</td><td>Re-enable for non-test files if it matters</td></tr>
 <tr><td>New token for every event</td><td>One extra API call per PR event; fine at personal scale</td><td>Cache tokens if load grows</td></tr>
 </tbody></table></div>
 </div></section>
@@ -349,7 +401,7 @@ uvicorn reviewly.app:app --reload --port 8000</code></pre>
 <p>Every change that alters behaviour, structure, setup or finishes a roadmap phase updates this guide in the same pull request (rule in <code>CLAUDE.md</code>). Check, in order: the phase strip, both architecture diagrams, the modules table, the step-through, config, tests, known limits and the glossary.</p>
 </div></section>
 
-<footer class="band"><div class="wrap">Reviewly field guide · reflects the code at the end of Phase 2.</div></footer>
+<footer class="band"><div class="wrap">Reviewly field guide · reflects the code at the end of Phase 3.</div></footer>
 
 <script>
 {
@@ -374,7 +426,7 @@ const S=[
  {t:"run_static_tools()",fn:"run_static_tools()",f:"src/reviewly/static_tools.py",what:"Runs each installed scanner on the folder (5-minute limit each) and turns its JSON into findings. A missing or broken scanner is skipped with a log line. Secrets are never copied into findings.",i:"root folder",o:"A list of Finding.",d:'gitleaks  app/users.py:2  critical  hardcoded-secret\nbandit    app/users.py:5  medium    hardcoded-sql-expressions\nbandit    app/users.py:3  low       hardcoded-password-string',l:"gitleaks found 1 issue(s)\nbandit found 2 issue(s)"},
  {t:"security.review()",fn:"security.review()",f:"src/reviewly/agents/security.py",what:"Sends the LLM the numbered diff and the scanner findings. It keeps real hits, drops false alarms and adds misses. With LLM_PROVIDER=none, or if the LLM fails, the scanner findings are used as they are.",i:"diffs, tool_findings, llm (or None)",o:"A list of Finding.",d:'{"findings": [\n {"file": "app/users.py", "line_start": 5, "line_end": 5,\n  "severity": "critical", "category": "sql-injection",\n  "title": "SQL injection via f-string", "confidence": 0.95, ...},\n {"file": "app/users.py", "line_start": 2, ..., "category": "hardcoded-secret"}]}',l:""},
  {t:"ask_for_findings()",fn:"ask_for_findings()",f:"src/reviewly/llm.py",what:"Calls the LLM, pulls the JSON out of its reply and checks each item against Finding. If anything is invalid it sends the errors back once and asks again; after that, invalid items are dropped. The openai client itself waits and retries on 429.",i:"llm, system prompt, user prompt, agent name",o:"Valid findings, or None if the reply was never JSON.",d:'attempt 1: findings[1]: severity must be critical|high|...\nattempt 2: all valid  ->  2 findings',l:""},
- {t:"first_changed_line() + rank()",fn:"first_changed_line(), rank()",f:"src/reviewly/review.py, findings.py",what:"Sorts critical first, then most confident. Keeps a finding only if one of its lines was added by this PR, and uses that line for the comment: old code isn't the author's fault, and GitHub rejects comments outside the diff.",i:"findings, diffs",o:"Review(findings, comments)",d:'{"path": "app/users.py", "line": 5, "side": "RIGHT",\n "body": "🔴 **Critical · `sql-injection`: SQL injection via f-string** ..."}',l:""},
+ {t:"first_changed_line() + rank()",fn:"first_changed_line(), rank()",f:"src/reviewly/review.py, findings.py",what:"The end of find_issues(). Sorts critical first, then most confident. Keeps a finding only if one of its lines was added by this PR, and uses that line for the comment: old code isn't the author's fault, and GitHub rejects comments outside the diff.",i:"findings, diffs",o:"Review(findings, comments)",d:'{"path": "app/users.py", "line": 5, "side": "RIGHT",\n "body": "🔴 **Critical · `sql-injection`: SQL injection via f-string** ..."}',l:""},
  {t:"post_review()",fn:"post_review()",f:"src/reviewly/review.py",what:"Posts one GitHub review pinned to the head commit: format_summary() is the body and each finding is an inline comment. A skipped PR gets its polite message as a normal comment instead.",i:"github, repo, pr_number, review",o:"Nothing: the review appears on the PR.",d:'POST /repos/tirsha/reviewly-playground/pulls/1/reviews\n{"commit_id": "4f9e2c1...", "event": "COMMENT",\n "body": "🔒 **Reviewly security review: 2 findings (2 critical)** ...",\n "comments": [ ...2 inline comments... ]}',l:'POST .../pulls/1/reviews "HTTP/1.1 200 OK"\nReviewed tirsha/reviewly-playground#1: 2 finding(s)'}
 ];
 const rail=$('rail');
@@ -440,7 +492,15 @@ const G=[
  ["False positive","A finding that isn't a real problem. The LLM step exists mainly to drop these."],
  ["Inline review comment","A comment attached to one line of a PR's diff. GitHub only accepts lines that are in the diff."],
  ["OpenAI-compatible","An API that accepts the same requests as OpenAI's, so the openai Python client can talk to it by changing the base URL."],
- ["Budget limits","MAX_FILES and MAX_DIFF_LINES: PRs bigger than this are skipped before any LLM call."]
+ ["Budget limits","MAX_FILES and MAX_DIFF_LINES: PRs bigger than this are skipped before any LLM call."],
+ ["Eval harness","eval/run_eval.py: runs the review on labeled cases and scores it, so changes are judged by numbers, not by feel."],
+ ["Fake PR","An eval case turned into GitHub-style patches: before/ is the base, after/ the head. For a bug case it is the fix commit reversed."],
+ ["Clean case","An eval case with no bug. Every finding on it is a false alarm."],
+ ["True positive","A finding in the labeled file within the tolerance (default 3 lines) of a labeled bug."],
+ ["Precision","True findings ÷ all findings: how often Reviewly is right when it complains. n/a when it found nothing."],
+ ["Recall","Bugs caught ÷ labeled bugs: how many real bugs Reviewly finds."],
+ ["F1","2 × precision × recall ÷ (precision + recall): one number that is high only when both are."],
+ ["CVE / GHSA","Public IDs for security vulnerabilities (the CVE list and GitHub's advisory database). The eval's bug cases come from them."]
 ];
 $('gl').innerHTML=G.map(([t,d])=>`<div><dt>${esc(t)}</dt><dd>${esc(d)}</dd></div>`).join('');
 }

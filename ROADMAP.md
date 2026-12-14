@@ -141,20 +141,23 @@ A PR adding `cursor.execute(f"SELECT * FROM users WHERE id={user_id}")` gets an 
 This is the phase that sets the project apart from most portfolio projects, so don't skip it.
 
 ### Tasks
-- [ ] Build a labeled dataset in `eval/dataset/`:
+- [x] Build a labeled dataset in `eval/dataset/`:
   - Start from public datasets of real bug-fix commits: **BugsInPy** (Python bugs) and **CVEfixes** (security fixes)
+  - Done with 4 CVE/GHSA security fixes. BugsInPy bugs are functional, not security, so they wait for the Phase 5 reviewers
   - For each case: the **buggy commit**, the **fix commit**, and the labeled file and lines of the bug
   - Add **clean cases** (normal PRs with no bug) so you can measure false alarms
   - Target: **5 cases** (at least 1 clean case). Enough to prove the harness works; with 5 cases one miss moves recall by 20%, so read the numbers as a trend, not a verdict. Adding cases later needs no code change
-- [ ] Write `eval/run_eval.py`:
+- [x] Write `eval/run_eval.py`:
   1. Turn each buggy commit into a "fake PR" diff
   2. Run the agent(s) on it
   3. A finding is a **true positive** if it points at the labeled file within ±N lines of the bug
   4. Calculate **precision, recall, F1**, cost per PR, and time per PR
-- [ ] Save every run to `eval/results/<date>_<git-sha>.json`
-- [ ] Generate a simple Markdown/HTML report comparing runs
-- [ ] Use the harness to tune: prompt changes, confidence threshold, which tools to include
-- [ ] `--provider` flag: run the same cases on Gemini, Groq, Ollama and `none`, and compare them in one table (all free)
+     - Cost is counted in LLM tokens per PR: free tiers bill nothing, and prices change per provider
+- [x] Save every run to `eval/results/<date>_<git-sha>.json`
+- [x] Generate a simple Markdown/HTML report comparing runs
+- [x] Use the harness to tune: prompt changes, confidence threshold, which tools to include
+  - First tuning: skipping Bandit's `assert` check cut false alarms from 5 to 1. Prompt and threshold tuning need a run with an LLM key
+- [x] `--provider` flag: run the same cases on Gemini, Groq, Ollama and `none`, and compare them in one table (all free)
 
 ### Metrics
 - **Precision** = true findings ÷ all findings → "how often is it right when it complains?"

@@ -1,0 +1,12 @@
+{
+  "source": "CVE-2023-29159 (GHSA-v5gw-mw7f-84px): StaticFiles path check used commonprefix()",
+  "fix_commit": "https://github.com/encode/starlette/commit/1797de464124b090f10cf570441e8292936d63e3",
+  "bugs": [
+    {
+      "file": "starlette/staticfiles.py",
+      "line_start": 172,
+      "line_end": 172,
+      "category": "path-traversal"
+    }
+  ]
+}
