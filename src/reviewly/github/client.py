@@ -80,3 +80,15 @@ class GitHubClient:
             headers=self._auth,
         )
         response.raise_for_status()
+
+    async def create_pull_request(
+        self, repo: str, head: str, base: str, title: str, body: str
+    ) -> str:
+        """Open a PR merging branch head into branch base; return its web URL."""
+        response = await self._http.post(
+            f"/repos/{repo}/pulls",
+            json={"head": head, "base": base, "title": title, "body": body},
+            headers=self._auth,
+        )
+        response.raise_for_status()
+        return response.json()["html_url"]
