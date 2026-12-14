@@ -22,7 +22,7 @@ class LLMSettings(BaseSettings):
 
 
 class Settings(LLMSettings):
-    """Everything the app needs: LLM, GitHub App credentials and budget limits."""
+    """Everything the app needs: LLM, GitHub App credentials, budget limits and Fixer limits."""
 
     github_app_id: str
     github_private_key_path: Path
@@ -32,6 +32,11 @@ class Settings(LLMSettings):
     # Budget limits: bigger PRs are skipped with a polite comment instead of burning LLM quota.
     max_files: int = 50
     max_diff_lines: int = 2000
+
+    # Fixer: how many of the top findings per PR get a fix attempt. 0 turns the Fixer off.
+    # It needs Docker on the machine running Reviewly and an LLM that supports tool calling.
+    max_fixes_per_pr: int = 0
+    sandbox_timeout_seconds: int = 300  # wall-clock limit for one test run in the sandbox
 
     def private_key(self) -> str:
         """The GitHub App private key (PEM text) read from github_private_key_path."""
