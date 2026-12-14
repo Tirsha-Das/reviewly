@@ -1,0 +1,8 @@
+{
+  "source": "Synthetic: an N+1 query and a blocking HTTP call inside an async function",
+  "fix_commit": "",
+  "bugs": [
+    {"file": "shop/orders.py", "line_start": 16, "line_end": 19, "category": "n-plus-one-query", "agent": "performance"},
+    {"file": "shop/orders.py", "line_start": 26, "line_end": 26, "category": "blocking-io-in-async", "agent": "performance"}
+  ]
+}

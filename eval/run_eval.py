@@ -1,6 +1,7 @@
 """Measure a Reviewly agent against labeled bugs: precision, recall, F1, tokens and time per PR.
 
-    python eval/run_eval.py --agent security                  # provider from .env
+    python eval/run_eval.py --agent security                  # one agent; provider from .env
+    python eval/run_eval.py --agent all                       # every agent together (default)
     python eval/run_eval.py --provider none gemini groq       # compare providers in one table
     python eval/run_eval.py --min-confidence 0.5              # try a confidence threshold
 
@@ -29,7 +30,8 @@ from reviewly.config import LLMSettings
 from reviewly.diff import parse_pr_files
 from reviewly.findings import Finding
 from reviewly.llm import make_llm
-from reviewly.review import find_issues
+from reviewly.orchestrator import find_issues
+from reviewly.repo_config import AGENTS, RepoConfig
 
 EVAL_DIR = Path(__file__).parent
 DATASET = EVAL_DIR / "dataset"
@@ -37,12 +39,14 @@ RESULTS = EVAL_DIR / "results"
 
 
 class Bug(BaseModel):
-    """One labeled bug: the file and the lines of the "after" version where it lives."""
+    """One labeled bug: the file and the lines of the "after" version where it lives,
+    and the agent whose job it is to catch it."""
 
     file: str
     line_start: int
     line_end: int
     category: str
+    agent: str = "security"
 
 
 class Case(BaseModel):
@@ -50,7 +54,7 @@ class Case(BaseModel):
 
     id: str = ""  # the folder name, filled in by load_cases
     source: str
-    fix_commit: str
+    fix_commit: str = ""  # empty for a synthetic case
     bugs: list[Bug]
 
 
@@ -148,8 +152,16 @@ def settings_for(provider: str | None) -> LLMSettings:
     )
 
 
-async def run_case(case: Case, llm, dataset: Path) -> dict:
-    """Review one case's fake PR and return its labels, raw findings, tokens and seconds."""
+def config_for(agent: str) -> RepoConfig:
+    """A repo config that turns on only this agent, or every agent for "all"."""
+    if agent == "all":
+        return RepoConfig()
+    return RepoConfig(agents={a: a == agent for a in AGENTS})
+
+
+async def run_case(case: Case, llm, dataset: Path, agent: str = "all") -> dict:
+    """Review one case's fake PR with one agent (or all) and return its labels, raw findings,
+    tokens and seconds. Only the bugs that agent should catch count as labels."""
     case_dir = dataset / case.id
     diffs = parse_pr_files(fake_pr_files(case_dir))
     tokens_before = llm.prompt_tokens + llm.completion_tokens if llm else 0
@@ -158,10 +170,11 @@ async def run_case(case: Case, llm, dataset: Path) -> dict:
     with tempfile.TemporaryDirectory(prefix="reviewly-eval-") as tmp:
         root = Path(tmp) / "pr"
         shutil.copytree(case_dir / "after", root)
-        findings = await find_issues(diffs, root, llm)
+        findings = await find_issues(diffs, root, llm, config_for(agent))
+    bugs = [b for b in case.bugs if agent in ("all", b.agent)]
     return {
         "case": case.id,
-        "bugs": [b.model_dump() for b in case.bugs],
+        "bugs": [b.model_dump() for b in bugs],
         "findings": [f.model_dump() for f in findings],
         "tokens": (llm.prompt_tokens + llm.completion_tokens if llm else 0) - tokens_before,
         "seconds": round(time.perf_counter() - started, 2),
@@ -169,12 +182,17 @@ async def run_case(case: Case, llm, dataset: Path) -> dict:
 
 
 async def run_provider(
-    provider: str | None, cases: list[Case], tolerance: int, min_confidence: float, dataset: Path
+    provider: str | None,
+    cases: list[Case],
+    tolerance: int,
+    min_confidence: float,
+    dataset: Path,
+    agent: str = "all",
 ) -> dict:
     """Run every case on one provider and return the provider, model, metrics and case results."""
     settings = settings_for(provider)
     llm = make_llm(settings)
-    results = [await run_case(case, llm, dataset) for case in cases]
+    results = [await run_case(case, llm, dataset, agent) for case in cases]
     run = {
         "provider": settings.llm_provider.lower(),
         "model": llm.model if llm else None,
@@ -217,14 +235,15 @@ def fmt(value: float | None) -> str:
 def table(rows: list[tuple[str, dict, dict]]) -> str:
     """A Markdown table with one row per (run name, run settings, provider run)."""
     out = [
-        "| Run | Provider | Model | Min conf. | Precision | Recall | F1 | Bugs caught "
+        "| Run | Agent | Provider | Model | Min conf. | Precision | Recall | F1 | Bugs caught "
         "| True / all findings | Tokens/PR | Sec/PR |",
-        "|---|---|---|---|---|---|---|---|---|---|---|",
+        "|---|---|---|---|---|---|---|---|---|---|---|---|",
     ]
     for name, result, run in rows:
         m = run["metrics"]
         out.append(
-            f"| {name} | {run['provider']} | {run['model'] or '-'} | {result['min_confidence']} "
+            f"| {name} | {result.get('agent', 'security')} | {run['provider']} "
+            f"| {run['model'] or '-'} | {result['min_confidence']} "
             f"| {fmt(m['precision'])} | {fmt(m['recall'])} | {fmt(m['f1'])} "
             f"| {m['bugs_caught']}/{m['bugs']} | {m['true_findings']}/{m['findings']} "
             f"| {m['tokens_per_pr']:.0f} | {m['seconds_per_pr']:.1f} |"
@@ -264,7 +283,8 @@ async def evaluate(
         "tolerance": tolerance,
         "min_confidence": min_confidence,
         "runs": [
-            await run_provider(p, cases, tolerance, min_confidence, dataset) for p in providers
+            await run_provider(p, cases, tolerance, min_confidence, dataset, agent)
+            for p in providers
         ],
     }
 
@@ -272,8 +292,12 @@ async def evaluate(
 def main(argv: list[str] | None = None) -> None:
     """Entry point: run the eval, print the table, save the run and refresh report.md."""
     parser = argparse.ArgumentParser(description="Measure Reviewly against labeled bugs")
-    # shortcut: only the Security agent exists; Phase 5 adds the other agents here.
-    parser.add_argument("--agent", choices=["security"], default="security")
+    parser.add_argument(
+        "--agent",
+        choices=[*AGENTS, "all"],
+        default="all",
+        help="score one agent on its own labeled bugs, or all agents together (default)",
+    )
     parser.add_argument(
         "--provider", nargs="+", help="providers to compare, e.g. none gemini (default: .env)"
     )

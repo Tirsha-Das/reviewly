@@ -4,7 +4,7 @@ import json
 import httpx
 import pytest
 
-from reviewly import handlers, review
+from reviewly import handlers, orchestrator
 from reviewly.config import get_settings
 from reviewly.findings import Finding
 from reviewly.github.client import make_http_client
@@ -29,8 +29,9 @@ def pr_payload(action: str = "opened") -> dict:
 class FakeGitHub:
     """Pretends to be api.github.com and records what Reviewly asked for."""
 
-    def __init__(self, file_count: int = 1) -> None:
+    def __init__(self, file_count: int = 1, repo_config: str | None = None) -> None:
         self.file_count = file_count
+        self.repo_config = repo_config  # the base branch's .reviewly.yml; None = no such file
         self.comments: list[str] = []
         self.reviews: list[dict] = []
         self.requests: list[httpx.Request] = []
@@ -48,7 +49,8 @@ class FakeGitHub:
                         "sha": "abc123",
                         "ref": "feature",
                         "repo": {"full_name": "octo/playground"},
-                    }
+                    },
+                    "base": {"sha": "base000"},
                 },
             )
         if path == "/repos/octo/playground/pulls/7/files":
@@ -67,6 +69,11 @@ class FakeGitHub:
                     for i in range(count)
                 ],
             )
+        if path == "/repos/octo/playground/contents/.reviewly.yml":
+            assert request.url.params["ref"] == "base000"  # never the PR's own copy
+            if self.repo_config is None:
+                return httpx.Response(404, json={"message": "Not Found"})
+            return httpx.Response(200, text=self.repo_config)
         if path.startswith("/repos/octo/playground/contents/"):
             assert request.url.params["ref"] == "abc123"
             return httpx.Response(200, text="def get_user(cursor, user_id): ...\n")
@@ -98,7 +105,7 @@ def sql_finding(line: int) -> Finding:
 def scanner(monkeypatch):
     """Replace the real scanners with a fixed list of findings."""
     found: list[Finding] = []
-    monkeypatch.setattr(review, "run_static_tools", lambda root: list(found))
+    monkeypatch.setattr(orchestrator, "run_static_tools", lambda root: list(found))
     return found
 
 
@@ -119,6 +126,7 @@ def test_posts_inline_comment_on_changed_line(app_env, scanner) -> None:
     assert posted["commit_id"] == "abc123"
     assert posted["event"] == "COMMENT"
     assert "1 finding (1 critical)" in posted["body"]
+    assert "| Security |" in posted["body"]
     [comment] = posted["comments"]
     assert (comment["path"], comment["line"], comment["side"]) == ("f0.py", 2, "RIGHT")
     assert "SQL injection" in comment["body"]
@@ -133,7 +141,28 @@ def test_drops_findings_on_unchanged_lines(app_env, scanner) -> None:
     run(pr_payload("synchronize"), fake)
     [posted] = fake.reviews
     assert posted["comments"] == []
-    assert "no security issues found" in posted["body"]
+    assert "no issues found" in posted["body"]
+
+
+def test_repo_config_from_base_branch_filters_findings(app_env, scanner) -> None:
+    low = sql_finding(3).model_copy(update={"severity": "low", "category": "naming"})
+    scanner.extend([sql_finding(2), low])
+    fake = FakeGitHub(repo_config="min_severity: high\n")
+    run(pr_payload(), fake)
+    [posted] = fake.reviews
+    assert [c["line"] for c in posted["comments"]] == [2]  # the low finding is dropped
+
+
+def test_inline_comments_capped_but_table_lists_all(app_env, scanner, monkeypatch) -> None:
+    monkeypatch.setenv("MAX_INLINE_COMMENTS", "1")
+    get_settings.cache_clear()
+    other = sql_finding(3).model_copy(update={"category": "naming", "title": "Bad name"})
+    scanner.extend([sql_finding(2), other])
+    fake = FakeGitHub()
+    run(pr_payload(), fake)
+    [posted] = fake.reviews
+    assert len(posted["comments"]) == 1
+    assert "Bad name" in posted["body"] and "top 1" in posted["body"]
 
 
 def test_skips_oversized_pr_politely(app_env, scanner, monkeypatch) -> None:

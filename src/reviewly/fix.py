@@ -95,11 +95,12 @@ async def fix_pull_request(
 ) -> list[FixResult]:
     """Try to fix the top MAX_FIXES_PER_PR findings, one at a time, each in a fresh clone.
 
-    Does nothing when the Fixer is off (MAX_FIXES_PER_PR=0), there is no LLM, or the review
-    was skipped. A PR from a fork gets one comment: Reviewly can't push branches to forks.
+    Does nothing when the Fixer is off (MAX_FIXES_PER_PR=0 or auto_fix: false in the repo's
+    .reviewly.yml), there is no LLM, or the review was skipped. A PR from a fork gets one
+    comment: Reviewly can't push branches to forks.
     """
     findings = review.findings[: settings.max_fixes_per_pr]
-    if not findings or review.skipped_reason:
+    if not findings or review.skipped_reason or not review.auto_fix:
         return []
     llm = make_llm(settings)
     if llm is None:

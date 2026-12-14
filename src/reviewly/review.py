@@ -1,4 +1,4 @@
-"""Review one pull request end to end: fetch, check budget, scan, ask the agent, format, post."""
+"""Review one pull request end to end: fetch, check budget, load repo config, orchestrate, post."""
 
 import asyncio
 import logging
@@ -6,14 +6,16 @@ import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from reviewly.agents import security
+import httpx
+
 from reviewly.config import Settings
 from reviewly.diff import FileDiff, parse_pr_files
-from reviewly.findings import Finding, rank
+from reviewly.findings import Finding
 from reviewly.github.client import GitHubClient
-from reviewly.llm import LLM, make_llm
+from reviewly.llm import make_llm
+from reviewly.orchestrator import find_issues, first_changed_line, route
 from reviewly.paths import inside
-from reviewly.static_tools import run_static_tools
+from reviewly.repo_config import CONFIG_FILE, RepoConfig, parse_repo_config
 
 log = logging.getLogger(__name__)
 
@@ -33,6 +35,8 @@ class Review:
     head_repo: str | None
     findings: list[Finding] = field(default_factory=list)
     comments: list[dict] = field(default_factory=list)  # GitHub inline review comments
+    agents: list[str] = field(default_factory=list)  # the agents the orchestrator ran
+    auto_fix: bool = True  # False when the repo's .reviewly.yml turns fix PRs off
     skipped_reason: str | None = None
 
 
@@ -52,16 +56,6 @@ def over_budget(files: list[dict], settings: Settings) -> str | None:
     return None
 
 
-def first_changed_line(finding: Finding, diffs: dict[str, FileDiff]) -> int | None:
-    """The first line of the finding that this PR added, or None if it only touches old code."""
-    diff = diffs.get(finding.file)
-    if diff is None:
-        return None
-    return next(
-        (n for n in sorted(diff.added_lines) if finding.line_start <= n <= finding.line_end), None
-    )
-
-
 def format_comment(finding: Finding) -> str:
     """Markdown for one inline comment: severity, category, title, explanation, fix."""
     icon = SEVERITY_ICON[finding.severity]
@@ -75,21 +69,30 @@ def format_comment(finding: Finding) -> str:
     return body + f"\n\n<sub>{footer}</sub>"
 
 
-def format_summary(findings: list[Finding]) -> str:
-    """Markdown for the review body: counts by severity and a table of findings."""
+def format_summary(findings: list[Finding], agents: list[str], inline: int) -> str:
+    """Markdown for the review body: which agents ran, counts by severity, and a table.
+
+    inline is how many of the findings (the top ones) also got an inline comment.
+    """
+    ran = ", ".join(agents) or "none (nothing to review)"
     if not findings:
-        return "🔒 **Reviewly security review:** no security issues found in the changed lines."
+        return f"🔎 **Reviewly review:** no issues found in the changed lines.\n\nAgents: {ran}."
     counts = {s: sum(f.severity == s for f in findings) for s in SEVERITY_ICON}
     breakdown = ", ".join(f"{n} {s}" for s, n in counts.items() if n)
     noun = "finding" if len(findings) == 1 else "findings"
     rows = [
-        f"| {i} | {SEVERITY_ICON[f.severity]} {f.severity.capitalize()} | "
+        f"| {i} | {SEVERITY_ICON[f.severity]} {f.severity.capitalize()} | {f.agent.capitalize()} | "
         f"`{f.file}:{f.line_start}` | {f.title} |"
         for i, f in enumerate(findings, 1)
     ]
+    note = ""
+    if inline < len(findings):
+        note = f"\n\nInline comments on the top {inline}; the rest are only in this table."
     return (
-        f"🔒 **Reviewly security review: {len(findings)} {noun} ({breakdown})**\n\n"
-        "| # | Severity | Location | Issue |\n|---|---|---|---|\n" + "\n".join(rows)
+        f"🔎 **Reviewly review: {len(findings)} {noun} ({breakdown})**\n\nAgents: {ran}.\n\n"
+        "| # | Severity | Agent | Location | Issue |\n|---|---|---|---|---|\n"
+        + "\n".join(rows)
+        + note
     )
 
 
@@ -111,24 +114,24 @@ async def _download(github: GitHubClient, repo: str, sha: str, diffs: list[FileD
         target.write_text(content)
 
 
-async def find_issues(diffs: list[FileDiff], root: Path, llm: LLM | None) -> list[Finding]:
-    """Scan the PR's files under root, ask the Security agent, keep findings on added lines.
+async def load_repo_config(github: GitHubClient, repo: str, base_sha: str) -> RepoConfig:
+    """The repo's .reviewly.yml from the PR's base commit, or defaults if it has none.
 
-    This is the review itself, without GitHub: the eval harness calls it on its fake PRs.
-    Returns the findings ranked most severe first.
+    Read from the base, not the PR head, so a PR can't turn off the review of itself.
     """
-    tool_findings = await asyncio.to_thread(run_static_tools, root)
-    found = await security.review(diffs, tool_findings, llm)
-    # Only report lines this PR added: old code isn't the author's fault.
-    # shortcut: no de-duplication across tools, the Phase 5 orchestrator merges duplicates.
-    by_path = {d.path: d for d in diffs}
-    return [f for f in rank(found) if first_changed_line(f, by_path) is not None]
+    try:
+        text = await github.get_file(repo, CONFIG_FILE, base_sha)
+    except httpx.HTTPStatusError as exc:
+        if exc.response.status_code != 404:
+            raise
+        return RepoConfig()
+    return parse_repo_config(text)
 
 
 async def review_pull_request(
     github: GitHubClient, repo: str, pr_number: int, settings: Settings
 ) -> Review:
-    """Run the whole Security review for one PR and return what to post (nothing is posted)."""
+    """Run the whole multi-agent review for one PR and return what to post (nothing is posted)."""
     pr = await github.get_pull_request(repo, pr_number)
     head = pr["head"]
     head_sha = head["sha"]
@@ -139,14 +142,16 @@ async def review_pull_request(
     if reason := over_budget(files, settings):
         return Review(**pinned, skipped_reason=reason)
 
-    diffs = parse_pr_files(files)
+    config = await load_repo_config(github, repo, pr["base"]["sha"])
+    diffs = [d for d in parse_pr_files(files) if not config.ignored(d.path)]
     with tempfile.TemporaryDirectory(prefix="reviewly-") as tmp:
         await _download(github, repo, head_sha, diffs, Path(tmp))
-        findings = await find_issues(diffs, Path(tmp), make_llm(settings))
+        findings = await find_issues(diffs, Path(tmp), make_llm(settings), config)
 
     by_path = {d.path: d for d in diffs}
-    review = Review(**pinned, findings=findings)
-    for finding in findings:
+    agents = sorted(route(diffs, config).files)
+    review = Review(**pinned, findings=findings, agents=agents, auto_fix=config.auto_fix)
+    for finding in findings[: settings.max_inline_comments]:
         line = first_changed_line(finding, by_path)
         review.comments.append(
             {"path": finding.file, "line": line, "side": "RIGHT", "body": format_comment(finding)}
@@ -159,6 +164,5 @@ async def post_review(github: GitHubClient, repo: str, pr_number: int, review: R
     if review.skipped_reason:
         await github.post_comment(repo, pr_number, review.skipped_reason)
         return
-    await github.create_review(
-        repo, pr_number, review.head_sha, format_summary(review.findings), review.comments
-    )
+    summary = format_summary(review.findings, review.agents, len(review.comments))
+    await github.create_review(repo, pr_number, review.head_sha, summary, review.comments)

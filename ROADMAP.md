@@ -214,16 +214,19 @@ The SQL injection PR from Phase 2 gets an automatic fix PR that uses a parameter
 **Goal:** the full multi-agent review.
 
 ### Tasks
-- [ ] **Performance agent**: N+1 queries, nested loops over large data, blocking I/O in async code, missing caching
-- [ ] **Style/Architecture agent**: naming, duplication, oversized functions, layer violations; reads optional repo rules from `.reviewly.yml`
-- [ ] **Orchestrator**:
+- [x] **Performance agent**: N+1 queries, nested loops over large data, blocking I/O in async code, missing caching
+- [x] **Style/Architecture agent**: naming, duplication, oversized functions, layer violations; reads optional repo rules from `.reviewly.yml`
+- [x] **Orchestrator**:
   - **Routing**: decide which agents run based on changed files (docs only → skip security/perf; migrations → perf; auth code → security high priority). A small, cheap model or plain rules is enough here
   - **Run agents in parallel** (`asyncio.gather`)
   - **Merge**: deduplicate findings on the same lines that describe the same thing
   - **Rank**: severity × confidence, critical first
+    - Done as severity first, then confidence: a likely-wrong critical still outranks a sure low, so the most dangerous issue is never buried
   - **Report**: one summary comment with a table plus inline comments for the top N
-- [ ] Per-repo config file `.reviewly.yml`: enabled agents, minimum severity, paths to ignore, auto-fix on/off
-- [ ] Run the eval for **every agent** and the combined system
+- [x] Per-repo config file `.reviewly.yml`: enabled agents, minimum severity, paths to ignore, auto-fix on/off
+  - Read from the PR's base branch, so a PR can't switch off its own review
+- [x] Run the eval for **every agent** and the combined system
+  - `--agent security|performance|style|all`, with 2 synthetic cases for the new agents. Baseline run without an LLM is saved; the Performance and Style agents are LLM-only, so their real numbers need a run with an LLM key
 
 ### You'll learn
 Multi-agent orchestration, concurrency, deduplication/ranking, configuration design.
