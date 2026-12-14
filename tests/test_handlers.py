@@ -41,7 +41,16 @@ class FakeGitHub:
         if path == "/app/installations/99/access_tokens":
             return httpx.Response(201, json={"token": "inst-token"})
         if path == "/repos/octo/playground/pulls/7":
-            return httpx.Response(200, json={"head": {"sha": "abc123"}})
+            return httpx.Response(
+                200,
+                json={
+                    "head": {
+                        "sha": "abc123",
+                        "ref": "feature",
+                        "repo": {"full_name": "octo/playground"},
+                    }
+                },
+            )
         if path == "/repos/octo/playground/pulls/7/files":
             page = int(request.url.params["page"])
             start = (page - 1) * 100

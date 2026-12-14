@@ -10,6 +10,7 @@ import re
 from dataclasses import dataclass
 
 from openai import AsyncOpenAI
+from openai.types.chat import ChatCompletionMessage
 from pydantic import ValidationError
 
 from reviewly.config import LLMSettings
@@ -38,19 +39,27 @@ class LLM:
     prompt_tokens: int = 0
     completion_tokens: int = 0
 
-    async def complete(self, messages: list[dict]) -> str:
-        """Send chat messages, add the reply's token usage to the totals, return the reply text.
+    async def respond(
+        self, messages: list[dict], tools: list[dict] | None = None
+    ) -> ChatCompletionMessage:
+        """Send chat messages (and tools the model may call), add the token usage to the totals,
+        and return the model's message, which holds text and/or tool calls.
 
-        Returns "" if the model sent no text. Usage is skipped if the provider doesn't report it.
+        Usage is skipped if the provider doesn't report it.
         """
         response = await self.client.chat.completions.create(
             model=self.model,
             messages=messages,  # type: ignore[arg-type]
+            **({"tools": tools} if tools else {}),  # type: ignore[arg-type]
         )
         if response.usage:
             self.prompt_tokens += response.usage.prompt_tokens
             self.completion_tokens += response.usage.completion_tokens
-        return response.choices[0].message.content or ""
+        return response.choices[0].message
+
+    async def complete(self, messages: list[dict]) -> str:
+        """Send chat messages and return the reply text, or "" if the model sent none."""
+        return (await self.respond(messages)).content or ""
 
 
 def resolve_provider(settings: LLMSettings) -> tuple[str, str, str] | None:

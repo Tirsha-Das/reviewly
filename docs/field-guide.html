@@ -106,9 +106,9 @@ footer{color:var(--soft);font-size:14px}
 
 <header class="band" style="padding-bottom:24px"><div class="wrap">
 <h1>Reviewly field guide</h1>
-<p class="lead">Reviewly is a GitHub App that will review pull requests with specialist AI agents and open fixes that pass the tests. Today, at the end of Phase 3, its Security agent reviews each pull request: static scanners find candidates, an LLM of your choice confirms them and adds what they missed, and Reviewly posts inline comments on the exact lines the PR added. An eval harness measures how good that review is, on real labeled security bugs.</p>
+<p class="lead">Reviewly is a GitHub App that will review pull requests with specialist AI agents and open fixes that pass the tests. Today, at the end of Phase 4, its Security agent reviews each pull request: static scanners find candidates, an LLM of your choice confirms them and adds what they missed, and Reviewly posts inline comments on the exact lines the PR added. When you switch it on, the Fixer agent then tries to fix the top findings: it edits the code through tool calls, proves the change with the repo's own tests in a locked-down Docker sandbox, and opens a fix PR only when they pass. An eval harness measures how good the review is, on real labeled security bugs.</p>
 <div class="phases" aria-label="Roadmap progress">
-<div class="done"><b>0</b>Foundations</div><div class="done"><b>1</b>Hello GitHub App</div><div class="done"><b>2</b>Security agent</div><div class="done"><b>3</b>Eval harness</div><div><b>4</b>Sandbox + Fixer</div><div><b>5</b>Reviewers + Orchestrator</div><div><b>6</b>Test-coverage agent</div><div><b>7</b>Production</div><div><b>8</b>Showcase</div>
+<div class="done"><b>0</b>Foundations</div><div class="done"><b>1</b>Hello GitHub App</div><div class="done"><b>2</b>Security agent</div><div class="done"><b>3</b>Eval harness</div><div class="done"><b>4</b>Sandbox + Fixer</div><div><b>5</b>Reviewers + Orchestrator</div><div><b>6</b>Test-coverage agent</div><div><b>7</b>Production</div><div><b>8</b>Showcase</div>
 </div>
 <p style="font-size:14px;color:var(--soft);margin:0">Filled = done. Plan and estimates: <code>ROADMAP.md</code>. Rules for changing code: <code>CLAUDE.md</code>.</p>
 </div></header>
@@ -125,12 +125,14 @@ footer{color:var(--soft);font-size:14px}
   <div class="box"><b>Background review</b><small>Token → PR files → budget check → scanners (Semgrep, Bandit, gitleaks) → LLM check.</small></div>
   <div class="arr" aria-hidden="true">→</div>
   <div class="box"><b>GitHub REST API</b><small>Posts one review: a summary table plus inline comments on changed lines.</small></div>
+  <div class="arr" aria-hidden="true">→</div>
+  <div class="box"><b>Fixer (optional)</b><small>Clone the PR branch → LLM edits with tool calls → tests in the Docker sandbox → fix PR, or a comment saying why not.</small></div>
 </div>
-<p style="margin:16px 0 0">One process on your machine, plus the LLM you pick in <code>.env</code> (Gemini, Groq, Ollama, Claude, or <code>none</code> for scanners only). No database, no queue. Secrets come from <code>.env</code>.</p>
+<p style="margin:16px 0 0">One process on your machine, plus the LLM you pick in <code>.env</code> (Gemini, Groq, Ollama, Claude, or <code>none</code> for scanners only), plus Docker when the Fixer is on (<code>MAX_FIXES_PER_PR</code> above 0). No database, no queue. Secrets come from <code>.env</code>.</p>
 </div></div>
 
 <nav class="links" aria-label="Sections">
-<a href="#arch">Architecture today</a><a href="#target">Target architecture</a><a href="#modules">Modules</a><a href="#flow">One PR, step by step</a><a href="#chain">Chain of needs</a><a href="#inputs">Where inputs come from</a><a href="#config">Config and secrets</a><a href="#run">Run it</a><a href="#eval">Eval harness</a><a href="#tests">Tests</a><a href="#limits">Known limits</a><a href="#ai">AI in this project</a><a href="#glossary">Glossary</a><a href="#update">Keeping this current</a>
+<a href="#arch">Architecture today</a><a href="#target">Target architecture</a><a href="#modules">Modules</a><a href="#flow">One PR, step by step</a><a href="#chain">Chain of needs</a><a href="#inputs">Where inputs come from</a><a href="#config">Config and secrets</a><a href="#run">Run it</a><a href="#fixer">Fixer and sandbox</a><a href="#eval">Eval harness</a><a href="#tests">Tests</a><a href="#limits">Known limits</a><a href="#ai">AI in this project</a><a href="#glossary">Glossary</a><a href="#update">Keeping this current</a>
 </nav>
 
 <section class="band" id="target"><div class="wrap">
@@ -153,8 +155,8 @@ footer{color:var(--soft);font-size:14px}
 <div class="down" aria-hidden="true">↓</div>
 <div class="row r3">
   <div class="box"><b>Report</b><small>Inline comments on exact lines plus one summary</small><span class="tag">built</span></div>
-  <div class="box plan"><b>Fixer agent</b><small>Tool-call loop: <code>read_file</code>, <code>write_file</code>, <code>run_tests</code>; up to 3 tries</small><span class="tag">Phase 4</span></div>
-  <div class="box plan"><b>Docker sandbox</b><small>No network, CPU, memory and time limits. Fix PR opens only if tests pass</small><span class="tag">Phase 4</span></div>
+  <div class="box"><b>Fixer agent</b><small>Tool-call loop: <code>read_file</code>, <code>write_file</code>, <code>run_tests</code>; up to 3 test runs</small><span class="tag">built</span></div>
+  <div class="box"><b>Docker sandbox</b><small>No network, CPU, memory, PID and time limits. Fix PR opens only if tests pass</small><span class="tag">built</span></div>
 </div>
 <p>Alongside: an <b>eval harness</b> that scores every agent on labelled real bugs (built in Phase 3; each new agent joins it), <b>Postgres</b> for reviews and token use, budgets and CI (Phase 7), and a dashboard (Phase 8). Every agent returns the same <code>Finding</code> JSON: file, lines, severity, category, title, explanation, suggested fix.</p>
 </div></section>
@@ -166,29 +168,34 @@ footer{color:var(--soft);font-size:14px}
 <tr><td><code>src/reviewly/api/routes/webhook.py</code></td><td>The door GitHub knocks on. Checks the signature, filters events, queues the work, replies 202.</td><td><code>webhook()</code></td></tr>
 <tr><td><code>src/reviewly/api/routes/health.py</code></td><td>Liveness check.</td><td><code>health()</code></td></tr>
 <tr><td><code>src/reviewly/api/signature.py</code></td><td>Proves a webhook came from GitHub (HMAC-SHA256).</td><td><code>sign()</code>, <code>is_valid_signature()</code></td></tr>
-<tr><td><code>src/reviewly/handlers.py</code></td><td>What to do with a PR event: the background job logs in as the app, then runs and posts a review.</td><td><code>process_pull_request()</code>, <code>handle_pull_request()</code></td></tr>
+<tr><td><code>src/reviewly/handlers.py</code></td><td>What to do with a PR event: the background job logs in as the app, runs and posts a review, then hands the findings to the Fixer.</td><td><code>process_pull_request()</code>, <code>handle_pull_request()</code></td></tr>
 <tr><td><code>src/reviewly/review.py</code></td><td>One PR end to end: fetch, budget check, download, scan, ask the agent, keep changed lines, format, post. Shared by the webhook and the CLI. <code>find_issues()</code> is the review without GitHub, shared with the eval harness.</td><td><code>review_pull_request()</code>, <code>find_issues()</code>, <code>post_review()</code>, <code>over_budget()</code>, <code>first_changed_line()</code>, <code>format_summary()</code>, <code>format_comment()</code>, <code>Review</code></td></tr>
 <tr><td><code>src/reviewly/agents/security.py</code></td><td>The Security agent: builds the prompt, asks the LLM, falls back to scanner findings if the LLM is off or fails.</td><td><code>review()</code>, <code>build_prompt()</code>, <code>SYSTEM_PROMPT</code></td></tr>
+<tr><td><code>src/reviewly/fix.py</code></td><td>After a review: picks the top <code>MAX_FIXES_PER_PR</code> findings, clones the PR branch for each, runs the Fixer, then pushes a fix branch and opens a fix PR into the PR's branch, or comments why there is no fix. Shared by the webhook and the CLI.</td><td><code>fix_pull_request()</code>, <code>fix_one()</code>, <code>format_fix_pr()</code>, <code>format_failure()</code></td></tr>
+<tr><td><code>src/reviewly/agents/fixer.py</code></td><td>The Fixer agent: a tool-call loop where the LLM reads and writes files and runs the tests. Plain code enforces the rules: baseline first, no test edits, at most 3 test runs, ship only if nothing new breaks.</td><td><code>fix()</code>, <code>verified()</code>, <code>newly_failing()</code>, <code>is_test_file()</code>, <code>FixResult</code>, <code>TOOLS</code>, <code>SYSTEM_PROMPT</code></td></tr>
+<tr><td><code>src/reviewly/sandbox/runner.py</code></td><td>Runs a repo's tests in Docker: builds an image with only its dependencies, then runs pytest on a copy of the repo with no network and hard limits.</td><td><code>run_tests()</code>, <code>build_image()</code>, <code>requirements()</code>, <code>docker_run_args()</code>, <code>TestRun</code>, <code>SandboxError</code>, <code>LIMITS</code></td></tr>
+<tr><td><code>src/reviewly/github/git.py</code></td><td>Git for the Fixer: shallow-clone the PR branch, commit as <code>reviewly[bot]</code>, push the fix branch. The token travels in environment variables, never in a URL or argument.</td><td><code>clone()</code>, <code>commit_and_push()</code></td></tr>
+<tr><td><code>src/reviewly/paths.py</code></td><td>Keeps paths from GitHub or the LLM inside their folder (no <code>../..</code>). Used by the download step and the Fixer's file tools.</td><td><code>inside()</code></td></tr>
 <tr><td><code>src/reviewly/static_tools.py</code></td><td>Runs Semgrep, Bandit and gitleaks if installed, and turns their JSON into findings. Secrets are redacted.</td><td><code>run_static_tools()</code>, <code>parse_bandit()</code>, <code>parse_semgrep()</code>, <code>parse_gitleaks()</code></td></tr>
-<tr><td><code>src/reviewly/llm.py</code></td><td>One OpenAI-compatible client for every provider. Retries 429s, checks replies against <code>Finding</code>, retries once, drops what is still invalid. <code>LLM</code> adds up the tokens it uses, for the eval's cost column.</td><td><code>PROVIDERS</code>, <code>resolve_provider()</code>, <code>make_llm()</code>, <code>LLM</code>, <code>ask_for_findings()</code>, <code>parse_findings()</code>, <code>extract_json()</code></td></tr>
+<tr><td><code>src/reviewly/llm.py</code></td><td>One OpenAI-compatible client for every provider. Retries 429s, checks replies against <code>Finding</code>, retries once, drops what is still invalid. <code>LLM</code> adds up the tokens it uses, for the eval's cost column. <code>LLM.respond()</code> also offers tools and returns tool calls, for the Fixer.</td><td><code>PROVIDERS</code>, <code>resolve_provider()</code>, <code>make_llm()</code>, <code>LLM</code> (<code>respond()</code>, <code>complete()</code>), <code>ask_for_findings()</code>, <code>parse_findings()</code>, <code>extract_json()</code></td></tr>
 <tr><td><code>src/reviewly/diff.py</code></td><td>Reads GitHub's patches: which new-file line numbers the PR added, and a numbered diff for the LLM.</td><td><code>parse_pr_files()</code>, <code>walk_patch()</code>, <code>numbered_patch()</code>, <code>FileDiff</code></td></tr>
-<tr><td><code>src/reviewly/findings.py</code></td><td>The shared <code>Finding</code> schema every agent returns, and severity ranking.</td><td><code>Finding</code>, <code>rank()</code></td></tr>
-<tr><td><code>src/reviewly/cli.py</code></td><td>The <code>reviewly</code> command: review a PR by hand, with <code>--dry-run</code> to print instead of post.</td><td><code>main()</code>, <code>run_review()</code>, <code>print_review()</code></td></tr>
+<tr><td><code>src/reviewly/findings.py</code></td><td>The shared <code>Finding</code> schema every agent returns, and severity ranking. <code>short_id</code> names a finding in fix branch names.</td><td><code>Finding</code>, <code>Finding.short_id</code>, <code>rank()</code></td></tr>
+<tr><td><code>src/reviewly/cli.py</code></td><td>The <code>reviewly</code> command: review a PR by hand, with <code>--dry-run</code> to print instead of post. Without <code>--dry-run</code> it also runs the Fixer, like the webhook.</td><td><code>main()</code>, <code>run_review()</code>, <code>print_review()</code></td></tr>
 <tr><td><code>src/reviewly/github/auth.py</code></td><td>Logs in as the app: JWT, then installation token. The CLI also looks up which installation covers a repo.</td><td><code>create_app_jwt()</code>, <code>get_installation_token()</code>, <code>get_repo_installation_id()</code></td></tr>
-<tr><td><code>src/reviewly/github/client.py</code></td><td>The GitHub REST calls Reviewly needs: PR details, changed files, file contents, comments and reviews.</td><td><code>make_http_client()</code>, <code>GitHubClient</code></td></tr>
+<tr><td><code>src/reviewly/github/client.py</code></td><td>The GitHub REST calls Reviewly needs: PR details, changed files, file contents, comments, reviews and opening fix PRs.</td><td><code>make_http_client()</code>, <code>GitHubClient</code></td></tr>
 <tr><td><code>src/reviewly/config.py</code></td><td>Reads settings and secrets from <code>.env</code>. <code>LLMSettings</code> holds the LLM part alone, so scripts don't need GitHub settings.</td><td><code>LLMSettings</code>, <code>Settings</code>, <code>get_settings()</code></td></tr>
 <tr><td><code>scripts/hello_llm.py</code></td><td>Phase 0 practice: ask an LLM for JSON that matches a schema. Uses the provider table in <code>llm.py</code>. Not used by the server.</td><td><code>make_client()</code>, <code>CodeOpinion</code></td></tr>
 <tr><td><code>eval/run_eval.py</code></td><td>The eval harness: turns each dataset case into a fake PR, reviews it with <code>find_issues()</code>, scores it, saves the run and rewrites the report.</td><td><code>main()</code>, <code>evaluate()</code>, <code>run_provider()</code>, <code>run_case()</code>, <code>fake_pr_files()</code>, <code>matches()</code>, <code>score()</code>, <code>metrics()</code>, <code>settings_for()</code>, <code>write_report()</code>, <code>Case</code>, <code>Bug</code></td></tr>
 <tr><td><code>eval/dataset/</code></td><td>5 labeled cases: 4 real security fixes reversed into bug-introducing PRs, 1 clean commit. Its <code>README.md</code> says how to add one.</td><td><code>&lt;case&gt;/case.json</code>, <code>before/</code>, <code>after/</code></td></tr>
 <tr><td><code>eval/results/</code></td><td>One JSON per eval run, named <code>&lt;date&gt;_&lt;git-sha&gt;.json</code>, and <code>report.md</code> comparing them all.</td><td></td></tr>
-<tr><td><code>tests/</code></td><td>51 pytest tests with fake GitHub, fake LLMs and fake keys. No real network calls.</td><td><code>conftest.py</code> fixtures</td></tr>
+<tr><td><code>tests/</code></td><td>73 pytest tests with fake GitHub, fake LLMs, fake Docker and fake keys. No real network calls; one test uses real Docker when it is running.</td><td><code>conftest.py</code> fixtures</td></tr>
 <tr><td><code>docs/phase1-setup.md</code></td><td>Step-by-step GitHub App setup and troubleshooting.</td><td></td></tr>
 </tbody></table></div>
 </div></section>
 
 <section class="band" id="flow"><div class="wrap">
 <h2>One PR, step by step</h2>
-<p>Example: PR #1 in <code>tirsha/reviewly-playground</code> adds <code>app/users.py</code> with an AWS key on line 2 and <code>cursor.execute(f"SELECT * FROM users WHERE id={user_id}")</code> on line 5. Click a step or use the arrow keys. IDs, tokens and keys shown are made up.</p>
+<p>Example: PR #1 in <code>tirsha/reviewly-playground</code>, from branch <code>add-users</code>, adds <code>app/users.py</code> with an AWS key on line 2 and <code>cursor.execute(f"SELECT * FROM users WHERE id={user_id}")</code> on line 5, plus a test that tries an injection. The last six steps run only with the Fixer on. Click a step or use the arrow keys. IDs, tokens and keys shown are made up.</p>
 <div class="flow">
   <ol class="rail" id="rail" aria-label="Steps"></ol>
   <div class="card" aria-live="polite">
@@ -213,6 +220,7 @@ token = await get_installation_token(http, app_jwt, installation_id)       # roo
 github = GitHubClient(http, token)                                         # key in pocket
 review = await review_pull_request(github, repo, pr_number, settings)      # do the review
 await post_review(github, repo, pr_number, review)                         # send it
+await fix_pull_request(github, token, repo, pr_number, review, settings)   # try fixes (if on)
 
 # review.review_pull_request, inside
 pr = await github.get_pull_request(repo, pr_number)          # head commit SHA
@@ -226,7 +234,13 @@ for finding in findings: first_changed_line(...)             # line for each com
 # review.find_issues, inside (the eval harness calls this too)
 tool_findings = await asyncio.to_thread(run_static_tools, root)
 found = await security.review(diffs, tool_findings, llm)
-return [f for f in rank(found) if first_changed_line(f, by_path) is not None]</code></pre>
+return [f for f in rank(found) if first_changed_line(f, by_path) is not None]
+
+# fix.fix_one, inside (once per finding, MAX_FIXES_PER_PR of them)
+sha = git.clone(url, review.head_ref, checkout, token)       # PR branch, fresh temp folder
+result = await fixer.fix(finding, checkout, llm, timeout)    # baseline, tool loop, verify
+git.commit_and_push(checkout, branch, message, token)        # only if result.fixed
+await github.create_pull_request(repo, branch, review.head_ref, title, body)</code></pre>
 <p><code>review_pull_request</code> never posts anything; <code>post_review</code> does. That split is what lets <code>reviewly review --dry-run</code> print a review without touching the PR. There is no lasting connection: each call is a separate HTTP request that carries the token.</p>
 </div></section>
 
@@ -258,7 +272,9 @@ return [f for f in rank(found) if first_changed_line(f, by_path) is not None]</c
 <tr><td><code>token</code></td><td>Made by GitHub, via <code>get_installation_token</code></td><td><code>GitHubClient</code></td></tr>
 <tr><td><code>head_sha</code></td><td>Made by GitHub, via <code>get_pull_request</code></td><td><code>get_file</code>, <code>create_review</code></td></tr>
 <tr><td><code>files</code></td><td>Made by GitHub, via <code>list_pr_files</code></td><td><code>over_budget</code>, <code>parse_pr_files</code></td></tr>
+<tr><td><code>head_ref</code>, <code>head_repo</code></td><td>Made by GitHub, via <code>get_pull_request</code>: the PR's branch and the repo it lives in</td><td><code>git.clone</code>, <code>create_pull_request</code> (the fix PR's base), the fork check</td></tr>
 <tr><td>LLM settings, budget limits</td><td><code>.env</code>: <code>LLM_*</code>, <code>MAX_FILES</code>, <code>MAX_DIFF_LINES</code></td><td><code>make_llm</code>, <code>over_budget</code></td></tr>
+<tr><td>Fixer settings</td><td><code>.env</code>: <code>MAX_FIXES_PER_PR</code>, <code>SANDBOX_TIMEOUT_SECONDS</code></td><td><code>fix_pull_request</code>, <code>run_tests</code></td></tr>
 </tbody></table></div>
 </div></section>
 
@@ -275,6 +291,8 @@ return [f for f in rank(found) if first_changed_line(f, by_path) is not None]</c
 <tr><td><code>LLM_MODEL</code>, <code>LLM_BASE_URL</code></td><td>Optional overrides of the provider's default model and URL; both together reach any other OpenAI-compatible provider</td><td>Provider docs</td></tr>
 <tr><td><code>GEMINI_API_KEY</code>, <code>GROQ_API_KEY</code>, <code>CLAUDE_API_KEY</code></td><td>Eval only, optional: keys for the other providers when <code>run_eval.py --provider</code> compares several. The <code>.env</code> provider keeps using <code>LLM_API_KEY</code></td><td>Free keys from Gemini or Groq</td></tr>
 <tr><td><code>MAX_FILES</code>, <code>MAX_DIFF_LINES</code></td><td>Budget limits, default 50 files and 2000 changed lines. Bigger PRs get a polite skip comment</td><td>You choose</td></tr>
+<tr><td><code>MAX_FIXES_PER_PR</code></td><td>How many of the top findings the Fixer tries per PR. Default <code>0</code>: Fixer off. Needs Docker running and a model that supports tool calling</td><td>You choose; <code>1</code> to try it</td></tr>
+<tr><td><code>SANDBOX_TIMEOUT_SECONDS</code></td><td>Wall-clock limit for one test run in the sandbox, default 300. After that the container is killed</td><td>You choose</td></tr>
 </tbody></table></div>
 <p>The webhook secret and <code>LLM_API_KEY</code> are <code>SecretStr</code>: printing it shows <code>**********</code>; the real value comes out only through <code>.get_secret_value()</code>.</p>
 </div></section>
@@ -299,6 +317,10 @@ python scripts/hello_llm.py
 # review a PR without posting anything
 reviewly review tirsha/reviewly-playground 1 --dry-run
 
+# Fixer: start Docker Desktop, set MAX_FIXES_PER_PR=1 in .env, then post + fix
+docker run --rm python:3.12-slim python -c "print(1+1)"   # Docker works?
+reviewly review tirsha/reviewly-playground 1
+
 # measure the agent on the labeled dataset (provider from .env, or compare several)
 python eval/run_eval.py
 python eval/run_eval.py --provider none gemini groq
@@ -309,6 +331,43 @@ npx smee-client --url https://smee.io/YOUR-CHANNEL --target http://localhost:800
 # terminal 2: the server
 uvicorn reviewly.app:app --reload --port 8000</code></pre>
 <p>Then open a PR in your playground repo. After the scanners and the LLM finish it gets a review titled “Reviewly security review”, and the server log ends with <code>Reviewed owner/repo#1: N finding(s)</code>. Check <code>http://localhost:8000/health</code> shows <code>{"status":"ok"}</code>.</p>
+<p>With the Fixer on, the log then shows <code>Opened fix PR https://github.com/.../pull/2</code>, or the PR gets a comment “Reviewly couldn't produce a verified fix … : &lt;reason&gt;”. The first fix on a repo is slow: Docker builds the image with its dependencies once, then reuses it. For the Done-when demo, give the playground a <code>tests/</code> folder with a test for the SQL function; without tests nothing can prove a fix, so none ships.</p>
+</div></section>
+
+<section class="band" id="fixer"><div class="wrap">
+<h2>The Fixer and the sandbox</h2>
+<p>A review says what is wrong. The Fixer goes one step further: it changes the code, and proves the change with the repo's own tests before anyone sees it. The LLM only proposes edits; plain code decides whether a fix ships.</p>
+<h3>One fix, step by step</h3>
+<div class="scroll"><table class="kv stack"><thead><tr><th>Function</th><th>Takes in</th><th>Gives back</th></tr></thead><tbody>
+<tr><td><code>fix_pull_request(github, token, repo, pr_number, review, settings)</code></td><td>The posted review and the installation token</td><td>A <code>FixResult</code> per finding tried. Does nothing if <code>MAX_FIXES_PER_PR=0</code>, <code>LLM_PROVIDER=none</code> or the review was skipped. A fork PR gets one comment: the app can't push to forks</td></tr>
+<tr><td><code>fix_one(...)</code></td><td>One finding and the LLM</td><td>Clones the PR branch into a temp folder. If the branch moved past the reviewed commit, it stops (the newer push gets its own review). Then runs the Fixer and opens a fix PR or posts a comment</td></tr>
+<tr><td><code>git.clone(url, branch, dest, token)</code></td><td>Repo URL, the PR's branch</td><td>The SHA it checked out. Shallow (<code>--depth 1</code>): only the latest commit</td></tr>
+<tr><td><code>fixer.fix(finding, repo, llm, timeout)</code></td><td>A finding, the checkout, an LLM with tool calling, the time limit</td><td><code>FixResult</code>: <code>fixed</code>, <code>reason</code>, <code>baseline</code> and <code>final</code> test runs, <code>attempts</code>, <code>changed</code> files. Files are changed in place</td></tr>
+<tr><td><code>run_tests(repo, timeout)</code></td><td>A folder with the repo</td><td><code>TestRun</code>: pytest's exit code, failing test ids, the last 4000 characters of output, <code>timed_out</code>; <code>summary</code> is pytest's last line, e.g. <code>2 passed in 0.1s</code></td></tr>
+<tr><td><code>verified(baseline, after)</code></td><td>The test run before any change and the one after</td><td>True if the tests ran to the end, no test fails that passed before, and all pass when the baseline passed</td></tr>
+<tr><td><code>git.commit_and_push(repo, branch, message, token)</code></td><td>The fixed checkout</td><td>A commit by <code>reviewly[bot]</code> on <code>reviewly/fix-&lt;pr&gt;-&lt;finding-id&gt;</code>, pushed. Git hooks are off for this commit</td></tr>
+<tr><td><code>create_pull_request(repo, head, base, title, body)</code></td><td>Fix branch → the PR's branch</td><td>The fix PR's URL. Its body shows the finding and the test summary before and after. If one is already open (HTTP 422), the push above updated it</td></tr>
+</tbody></table></div>
+<h3>The tool-call loop</h3>
+<p>The LLM gets the finding and the file with line numbers, and three tools. Each turn it replies with tool calls; Reviewly runs them and sends back the results. It ends when a test run is verified, after 3 test runs, when the model replies with text instead of a tool call (it gave up), or after 20 turns.</p>
+<div class="scroll"><table class="kv stack"><thead><tr><th>Tool</th><th>What Reviewly does</th><th>Refused when</th></tr></thead><tbody>
+<tr><td><code>read_file(path)</code></td><td>Returns the file's text</td><td>The path leaves the repo</td></tr>
+<tr><td><code>write_file(path, content)</code></td><td>Replaces the file and remembers it changed</td><td>The path leaves the repo, is under <code>.git</code>, or is a test (<code>tests/</code>, <code>test_*.py</code>, <code>*_test.py</code>, <code>conftest.py</code>): a fix must not pass by changing the checks</td></tr>
+<tr><td><code>run_tests()</code></td><td>Runs the sandbox, counts one attempt, compares with the baseline, and sends back the summary, what broke and the output's end</td><td>Nothing was written yet (no attempt counted)</td></tr>
+</tbody></table></div>
+<p>If the provider rejects the <code>tools</code> field on the first call, the Fixer stops with “the model … rejected tool calling”. Gemini, Groq and Claude support tool calling; with Ollama it depends on the model.</p>
+<h3>Why the baseline matters</h3>
+<p>The tests run once before any change. If they can't run at all (collection error, no tests, timeout), there is nothing to prove a fix with, so the Fixer stops before calling the LLM. If some already fail, those are not the fix's fault: the fix is judged only on tests that passed before. Example: baseline <code>1 failed, 1 passed</code> (the test that tries an injection), after the fix <code>2 passed</code>: verified.</p>
+<h3>Sandbox safety</h3>
+<p>The PR's code is untrusted, and running its tests runs that code. So it runs in two steps. <b>Build:</b> an image <code>reviewly-sandbox:&lt;hash&gt;</code> with only the dependencies from <code>requirements*.txt</code> and <code>pyproject.toml</code> (plus the <code>test</code>/<code>dev</code> extras and pytest); the repo's own code isn't in it, and the hash means an unchanged dependency list reuses the image. This is the only step with network. <b>Run:</b> a copy of the repo is mounted at <code>/work</code> and pytest runs with these flags:</p>
+<div class="scroll"><table class="kv stack"><thead><tr><th>Flag</th><th>Stops</th></tr></thead><tbody>
+<tr><td><code>--network none</code></td><td>Downloading anything, or sending anything out</td></tr>
+<tr><td><code>--cpus 1 --memory 1g --pids-limit 256</code></td><td>Eating the machine, fork bombs</td></tr>
+<tr><td><code>SANDBOX_TIMEOUT_SECONDS</code>, then <code>docker kill</code></td><td>Tests that never end</td></tr>
+<tr><td><code>--user 1000:1000 --cap-drop ALL --security-opt no-new-privileges</code></td><td>Acting as root, or becoming root</td></tr>
+<tr><td><code>--read-only --tmpfs /tmp</code></td><td>Changing the image; only <code>/tmp</code> and the repo copy are writable</td></tr>
+<tr><td>Copy without <code>.git</code>, symlinks kept as links</td><td>Planting git hooks or config that would run on your machine when Reviewly commits; reading host files through a symlink</td></tr>
+</tbody></table></div>
 </div></section>
 
 <section class="band" id="eval"><div class="wrap">
@@ -349,10 +408,14 @@ uvicorn reviewly.app:app --reload --port 8000</code></pre>
 
 <section class="band" id="tests"><div class="wrap">
 <h2>Tests</h2>
-<p>51 tests. GitHub is faked with <code>httpx.MockTransport</code>, the LLM with a small <code>FakeLLM</code> class, keys are generated per run in <code>tests/conftest.py</code>, and no test calls a real LLM. One test runs real Bandit when it is installed and is skipped otherwise.</p>
+<p>73 tests. GitHub is faked with <code>httpx.MockTransport</code>, the LLM with small <code>FakeLLM</code> classes (the Fixer's one replays tool calls), the docker CLI with <code>FakeDocker</code>, keys are generated per run in <code>tests/conftest.py</code>, and no test calls a real LLM. One test runs real Bandit and one runs the real Docker sandbox when they are available, and are skipped otherwise.</p>
 <div class="scroll"><table class="kv stack"><thead><tr><th>File</th><th>Tests</th><th>Proves</th></tr></thead><tbody>
 <tr><td><code>test_signature.py</code></td><td>5</td><td>Right signature passes; missing, wrong secret, tampered body and old <code>sha1=</code> format fail</td></tr>
 <tr><td><code>test_webhook.py</code></td><td>6</td><td>Health works; unsigned or badly signed requests get 401; ping gets pong; other events ignored; PR events queued with 202</td></tr>
+<tr><td><code>test_fixer.py</code></td><td>8</td><td>A verified fix in one test run; tests and paths outside the repo can't be written; a test run before any change costs no attempt; gives up after 3 failed runs and names the failing test; a model without tool support is skipped with a reason; a broken baseline stops before the LLM; tests that already failed aren't blamed; which files count as tests</td></tr>
+<tr><td><code>test_fix.py</code></td><td>5</td><td>A verified fix clones the PR branch, pushes <code>reviewly/fix-7-&lt;id&gt;</code> and opens a PR into the PR's branch with the test summary; a failed fix comments the reason and pushes nothing; fork PRs get one comment; the Fixer is off by default; a branch that moved on is left alone</td></tr>
+<tr><td><code>test_sandbox.py</code></td><td>7</td><td>Dependencies merged from requirements files and pyproject (local paths skipped); a broken pyproject is survived; every safety flag is on the docker command; pytest's summary line; failing test ids parsed and <code>.git</code> never mounted; a timeout kills the container; real Docker: a failing test is found, the network is unreachable, and the fixed code passes</td></tr>
+<tr><td><code>test_git.py</code></td><td>2</td><td>Clone a branch and push a fix branch as <code>reviewly[bot]</code>, against a local bare repo; the token goes in environment variables, after any git config already there</td></tr>
 <tr><td><code>test_handlers.py</code></td><td>6</td><td>End to end with a fake GitHub: inline comment on the changed line, sent with the installation token; findings on old lines dropped; both budget limits post a polite comment; paging past 100 files; closed PRs ignored; background errors logged</td></tr>
 <tr><td><code>test_llm.py</code></td><td>10</td><td>Provider table and overrides; <code>none</code> means no LLM; unknown provider rejected; code fences stripped; agent name set by us; retry once with the errors; invalid items dropped; <code>None</code> when never JSON</td></tr>
 <tr><td><code>test_eval.py</code></td><td>8</td><td>Tolerance and file matching; two findings on one bug count once for recall; precision, recall, tokens and time per PR, and the confidence threshold; precision is n/a with no findings; a fake PR marks only the changed lines as added; every shipped label is on an added line and there is a clean case; a whole run end to end without an LLM; the report lists every saved run</td></tr>
@@ -380,14 +443,21 @@ uvicorn reviewly.app:app --reload --port 8000</code></pre>
 <tr><td>LLM not measured here yet</td><td>The committed runs use <code>none</code> (scanners only), which caught 0 of 4 bugs. LLM numbers need a run with your key</td><td>Run <code>python eval/run_eval.py --provider gemini groq</code></td></tr>
 <tr><td>Cost counted in tokens, not money</td><td>The eval reports tokens per PR. Free tiers bill nothing and prices differ per provider</td><td>Price table if a paid provider is used</td></tr>
 <tr><td>Bandit's <code>assert</code> check is off</td><td>An <code>assert</code> used for a security check (removed by <code>python -O</code>) is no longer flagged by Bandit; the LLM can still catch it</td><td>Re-enable for non-test files if it matters</td></tr>
+<tr><td>Fixer runs Python tests only</td><td>The sandbox runs <code>pytest</code> in <code>python:3.12-slim</code>; repos in other languages get “the tests can't run”</td><td>A row per language (e.g. <code>npm test</code>), stretch goal</td></tr>
+<tr><td>Dependency build has network</td><td><code>pip install</code> in the build step can run package install scripts with internet on. The repo's own code never runs there, and the build is still inside Docker</td><td>A dependency proxy or pre-approved package list, if needed</td></tr>
+<tr><td>No tests, no fix</td><td>A repo without tests can't prove a fix, so the Fixer only comments</td><td>Phase 6 writes missing tests</td></tr>
+<tr><td>Fixes run one at a time, inside the webhook job</td><td>With <code>MAX_FIXES_PER_PR</code> above 1 a PR waits for each fix in turn; a server restart loses them</td><td>Redis queue, Phase 7</td></tr>
+<tr><td>github.com only for fix branches</td><td>The clone URL is <code>https://github.com/&lt;repo&gt;.git</code>; GitHub Enterprise would need the host from <code>GITHUB_API_URL</code></td><td>Derive the host when someone needs Enterprise</td></tr>
+<tr><td>No fix PRs for forks</td><td>The app can't push to someone else's fork, so fork PRs get a comment instead</td><td>Suggested-change comments instead of a PR</td></tr>
+<tr><td>Fixer not in the eval yet</td><td>The eval scores findings, not fixes, so the fix success rate isn't measured</td><td>Fix success rate, Phase 8 dashboard</td></tr>
 <tr><td>New token for every event</td><td>One extra API call per PR event; fine at personal scale</td><td>Cache tokens if load grows</td></tr>
 </tbody></table></div>
 </div></section>
 
 <section class="band" id="ai"><div class="wrap">
 <h2>AI in this project</h2>
-<p><b>Today:</b> one agent, Security. It is a single focused prompt, not a loop: the LLM gets the numbered diff plus the scanner findings and must reply with <code>{"findings": [...]}</code> matching the <code>Finding</code> schema. Plain code checks every item, sends errors back once, drops what is still invalid, and decides where comments go. If the LLM is off or fails, the scanner findings are posted on their own. <code>scripts/hello_llm.py</code> is the same structured-output idea on a tiny example.</p>
-<p><b>Planned:</b> a <b>multi-agent</b> system coordinated by plain code. Each agent is one focused LLM prompt that returns <code>Finding</code> JSON. The Orchestrator picks agents with fixed rules, not an LLM, so results are repeatable and measurable. The Fixer is the only agent with a loop: it uses <b>tool calls</b> (<code>read_file</code>, <code>write_file</code>, <code>run_tests</code>) until the tests pass or it has tried 3 times.</p>
+<p><b>Today:</b> two agents. <b>Security</b> is a single focused prompt, not a loop: the LLM gets the numbered diff plus the scanner findings and must reply with <code>{"findings": [...]}</code> matching the <code>Finding</code> schema. Plain code checks every item, sends errors back once, drops what is still invalid, and decides where comments go. If the LLM is off or fails, the scanner findings are posted on their own. <code>scripts/hello_llm.py</code> is the same structured-output idea on a tiny example. The <b>Fixer</b> is the one agent with a loop: it uses <b>tool calls</b> (<code>read_file</code>, <code>write_file</code>, <code>run_tests</code>) until a test run is verified or it has used 3. Plain code owns the rules: it runs the baseline, refuses test edits, counts attempts and decides if the fix ships.</p>
+<p><b>Planned:</b> a <b>multi-agent</b> system coordinated by plain code. Each reviewer is one focused LLM prompt that returns <code>Finding</code> JSON. The Orchestrator picks agents with fixed rules, not an LLM, so results are repeatable and measurable.</p>
 <p><b>Not planned:</b> MCP (no outside app needs Reviewly's tools), RAG (the diff plus nearby lines fits the model's context; embeddings are only a stretch idea), agent frameworks or fine-tuning. One OpenAI-compatible client in <code>reviewly/llm.py</code> talks to Gemini, Groq, Ollama or Claude, chosen in <code>.env</code>.</p>
 </div></section>
 
@@ -401,7 +471,7 @@ uvicorn reviewly.app:app --reload --port 8000</code></pre>
 <p>Every change that alters behaviour, structure, setup or finishes a roadmap phase updates this guide in the same pull request (rule in <code>CLAUDE.md</code>). Check, in order: the phase strip, both architecture diagrams, the modules table, the step-through, config, tests, known limits and the glossary.</p>
 </div></section>
 
-<footer class="band"><div class="wrap">Reviewly field guide · reflects the code at the end of Phase 3.</div></footer>
+<footer class="band"><div class="wrap">Reviewly field guide · reflects the code at the end of Phase 4.</div></footer>
 
 <script>
 {
@@ -427,7 +497,13 @@ const S=[
  {t:"security.review()",fn:"security.review()",f:"src/reviewly/agents/security.py",what:"Sends the LLM the numbered diff and the scanner findings. It keeps real hits, drops false alarms and adds misses. With LLM_PROVIDER=none, or if the LLM fails, the scanner findings are used as they are.",i:"diffs, tool_findings, llm (or None)",o:"A list of Finding.",d:'{"findings": [\n {"file": "app/users.py", "line_start": 5, "line_end": 5,\n  "severity": "critical", "category": "sql-injection",\n  "title": "SQL injection via f-string", "confidence": 0.95, ...},\n {"file": "app/users.py", "line_start": 2, ..., "category": "hardcoded-secret"}]}',l:""},
  {t:"ask_for_findings()",fn:"ask_for_findings()",f:"src/reviewly/llm.py",what:"Calls the LLM, pulls the JSON out of its reply and checks each item against Finding. If anything is invalid it sends the errors back once and asks again; after that, invalid items are dropped. The openai client itself waits and retries on 429.",i:"llm, system prompt, user prompt, agent name",o:"Valid findings, or None if the reply was never JSON.",d:'attempt 1: findings[1]: severity must be critical|high|...\nattempt 2: all valid  ->  2 findings',l:""},
  {t:"first_changed_line() + rank()",fn:"first_changed_line(), rank()",f:"src/reviewly/review.py, findings.py",what:"The end of find_issues(). Sorts critical first, then most confident. Keeps a finding only if one of its lines was added by this PR, and uses that line for the comment: old code isn't the author's fault, and GitHub rejects comments outside the diff.",i:"findings, diffs",o:"Review(findings, comments)",d:'{"path": "app/users.py", "line": 5, "side": "RIGHT",\n "body": "🔴 **Critical · `sql-injection`: SQL injection via f-string** ..."}',l:""},
- {t:"post_review()",fn:"post_review()",f:"src/reviewly/review.py",what:"Posts one GitHub review pinned to the head commit: format_summary() is the body and each finding is an inline comment. A skipped PR gets its polite message as a normal comment instead.",i:"github, repo, pr_number, review",o:"Nothing: the review appears on the PR.",d:'POST /repos/tirsha/reviewly-playground/pulls/1/reviews\n{"commit_id": "4f9e2c1...", "event": "COMMENT",\n "body": "🔒 **Reviewly security review: 2 findings (2 critical)** ...",\n "comments": [ ...2 inline comments... ]}',l:'POST .../pulls/1/reviews "HTTP/1.1 200 OK"\nReviewed tirsha/reviewly-playground#1: 2 finding(s)'}
+ {t:"post_review()",fn:"post_review()",f:"src/reviewly/review.py",what:"Posts one GitHub review pinned to the head commit: format_summary() is the body and each finding is an inline comment. A skipped PR gets its polite message as a normal comment instead.",i:"github, repo, pr_number, review",o:"Nothing: the review appears on the PR.",d:'POST /repos/tirsha/reviewly-playground/pulls/1/reviews\n{"commit_id": "4f9e2c1...", "event": "COMMENT",\n "body": "🔒 **Reviewly security review: 2 findings (2 critical)** ...",\n "comments": [ ...2 inline comments... ]}',l:'POST .../pulls/1/reviews "HTTP/1.1 200 OK"\nReviewed tirsha/reviewly-playground#1: 2 finding(s)'},
+ {t:"fix_pull_request()",fn:"fix_pull_request()",f:"src/reviewly/fix.py",what:"Only when MAX_FIXES_PER_PR is above 0. Takes the top findings (here MAX_FIXES_PER_PR=1, so the SQL injection), checks there is an LLM and that the PR's branch lives in this repo, not a fork, then calls fix_one() for each.",i:"github, token, repo, pr_number, review, settings",o:"A FixResult per finding tried.",d:'review.findings[:1]  ->  [sql-injection at app/users.py:5]\nreview.head_ref     ->  "add-users"\nreview.head_repo    ->  "tirsha/reviewly-playground"  (not a fork)',l:""},
+ {t:"git.clone()",fn:"git.clone()",f:"src/reviewly/github/git.py",what:"Shallow-clones the PR branch into a temp folder. The token goes to git as an HTTP header in environment variables, so it never appears in a URL, a command line or .git/config. If the branch has moved past the reviewed commit, the fix is skipped.",i:"url, branch, dest, token",o:"The checked-out commit SHA.",d:'git clone --depth 1 --branch add-users https://github.com/tirsha/reviewly-playground.git /tmp/reviewly-fix-ab12/repo\n  ->  "4f9e2c1..."  (matches review.head_sha)',l:""},
+ {t:"fixer.fix(): baseline",fn:"fixer.fix()",f:"src/reviewly/agents/fixer.py",what:"Before the LLM sees anything, runs the tests once in the sandbox: run_tests() builds (or reuses) the dependency image, copies the repo without .git and runs pytest with no network. This is the baseline.",i:"finding, repo folder, llm, timeout",o:"baseline: TestRun",d:'docker run --rm --network none --cpus 1 --memory 1g --pids-limit 256 --read-only ... python -m pytest -q -rfE\n  ->  TestRun(exit_code=1, failed=["tests/test_users.py::test_injection_is_harmless"],\n             summary="1 failed, 1 passed in 0.02s")',l:""},
+ {t:"fixer.fix(): tool loop",fn:"llm.respond(messages, TOOLS)",f:"src/reviewly/agents/fixer.py, llm.py",what:"The LLM gets the finding and the numbered file. Each reply is a tool call; Reviewly runs it and sends back the result. Tests and paths outside the repo can't be written. Each run_tests counts as one of 3 attempts.",i:"messages, TOOLS",o:"Tool calls, then tool results back to the model.",d:'model: write_file("app/users.py", "...execute(\"SELECT * FROM users WHERE id=?\", (user_id,))...")\n  ->  "Wrote app/users.py."\nmodel: run_tests()\n  ->  "Tests pass: 2 passed in 0.01s."',l:""},
+ {t:"verified() + commit_and_push()",fn:"verified(), git.commit_and_push()",f:"src/reviewly/agents/fixer.py, github/git.py",what:"verified() compares with the baseline: tests ran to the end and nothing that passed before fails now. Only then is the change committed by reviewly[bot], with git hooks off, and pushed to its own branch.",i:"baseline, after; then repo, branch, message, token",o:"True; then a pushed branch.",d:'verified(1 failed 1 passed  ->  2 passed)  ->  True\ngit push --force origin reviewly/fix-1-3fa9c2d1',l:""},
+ {t:"create_pull_request()",fn:"github.create_pull_request()",f:"src/reviewly/github/client.py",what:"Opens the fix PR into the reviewed PR's branch, so merging it updates PR #1. The body names the finding and shows the test summary before and after. A failed fix posts a comment with the reason instead.",i:"repo, head, base, title, body",o:"The fix PR's URL.",d:'POST /repos/tirsha/reviewly-playground/pulls\n{"head": "reviewly/fix-1-3fa9c2d1", "base": "add-users",\n "title": "Reviewly fix: SQL injection via f-string (app/users.py:5)", ...}',l:'Opened fix PR https://github.com/tirsha/reviewly-playground/pull/2'}
 ];
 const rail=$('rail');
 rail.innerHTML=S.map(()=>'<li><button type="button"><b></b><span></span></button></li>').join('');
@@ -500,6 +576,11 @@ const G=[
  ["Precision","True findings ÷ all findings: how often Reviewly is right when it complains. n/a when it found nothing."],
  ["Recall","Bugs caught ÷ labeled bugs: how many real bugs Reviewly finds."],
  ["F1","2 × precision × recall ÷ (precision + recall): one number that is high only when both are."],
+ ["Sandbox","A Docker container with no network and hard limits, where Reviewly runs the PR's tests. Untrusted code can run there without reaching your machine or the internet."],
+ ["Docker image / container","An image is a frozen filesystem (Python plus the repo's dependencies); a container is one run of it, thrown away afterwards."],
+ ["Baseline","The test run before the Fixer changes anything. Tests that already fail there are not blamed on the fix."],
+ ["Verified fix","A change after which the tests ran to the end and no test fails that passed before. Only these become fix PRs."],
+ ["Fix PR","A PR from reviewly/fix-<pr>-<finding-id> into the reviewed PR's branch. A human reviews and merges it; Reviewly never merges."],
  ["CVE / GHSA","Public IDs for security vulnerabilities (the CVE list and GitHub's advisory database). The eval's bug cases come from them."]
 ];
 $('gl').innerHTML=G.map(([t,d])=>`<div><dt>${esc(t)}</dt><dd>${esc(d)}</dd></div>`).join('');

@@ -1,5 +1,6 @@
 """The one shape every reviewer agent reports problems in."""
 
+import hashlib
 from typing import Literal
 
 from pydantic import BaseModel, Field, model_validator
@@ -28,6 +29,12 @@ class Finding(BaseModel):
         if self.line_end < self.line_start:
             raise ValueError("line_end must be >= line_start")
         return self
+
+    @property
+    def short_id(self) -> str:
+        """8 hex characters naming this finding, stable across runs (used in fix branch names)."""
+        key = f"{self.agent}:{self.file}:{self.line_start}:{self.category}"
+        return hashlib.sha256(key.encode()).hexdigest()[:8]
 
 
 def rank(findings: list[Finding]) -> list[Finding]:

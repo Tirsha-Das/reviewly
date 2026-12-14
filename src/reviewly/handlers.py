@@ -5,6 +5,7 @@ import logging
 import httpx
 
 from reviewly.config import Settings, get_settings
+from reviewly.fix import fix_pull_request
 from reviewly.github.auth import create_app_jwt, get_installation_token
 from reviewly.github.client import GitHubClient, make_http_client
 from reviewly.review import post_review, review_pull_request
@@ -15,7 +16,7 @@ HANDLED_ACTIONS = {"opened", "synchronize", "reopened"}
 
 
 async def handle_pull_request(payload: dict, http: httpx.AsyncClient, settings: Settings) -> None:
-    """Review an opened, reopened or updated PR and post the result; ignore other actions."""
+    """Review an opened, reopened or updated PR, post it, then try fixes; ignore other actions."""
     action = payload.get("action")
     if action not in HANDLED_ACTIONS:
         log.info("Ignoring pull_request.%s", action)
@@ -32,6 +33,7 @@ async def handle_pull_request(payload: dict, http: httpx.AsyncClient, settings: 
     review = await review_pull_request(github, repo, pr_number, settings)
     await post_review(github, repo, pr_number, review)
     log.info("Reviewed %s#%s: %d finding(s)", repo, pr_number, len(review.findings))
+    await fix_pull_request(github, token, repo, pr_number, review, settings)
 
 
 async def process_pull_request(payload: dict) -> None:

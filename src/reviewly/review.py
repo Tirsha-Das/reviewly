@@ -12,6 +12,7 @@ from reviewly.diff import FileDiff, parse_pr_files
 from reviewly.findings import Finding, rank
 from reviewly.github.client import GitHubClient
 from reviewly.llm import LLM, make_llm
+from reviewly.paths import inside
 from reviewly.static_tools import run_static_tools
 
 log = logging.getLogger(__name__)
@@ -21,9 +22,15 @@ SEVERITY_ICON = {"critical": "🔴", "high": "🟠", "medium": "🟡", "low": "�
 
 @dataclass
 class Review:
-    """The outcome of reviewing one PR, ready to print or post."""
+    """The outcome of reviewing one PR, ready to print or post.
+
+    head_ref and head_repo name the PR's branch and the repo it lives in (a fork's
+    full name differs from the base repo); the Fixer pushes its fix PRs against them.
+    """
 
     head_sha: str
+    head_ref: str
+    head_repo: str | None
     findings: list[Finding] = field(default_factory=list)
     comments: list[dict] = field(default_factory=list)  # GitHub inline review comments
     skipped_reason: str | None = None
@@ -92,8 +99,9 @@ async def _download(github: GitHubClient, repo: str, sha: str, diffs: list[FileD
         *(github.get_file(repo, d.path, sha) for d in diffs), return_exceptions=True
     )
     for d, content in zip(diffs, contents, strict=True):
-        target = (root / d.path).resolve()
-        if not target.is_relative_to(root.resolve()):  # a path like ../../etc must not escape
+        try:
+            target = inside(root, d.path)
+        except ValueError:
             log.warning("Skipping unsafe path %s", d.path)
             continue
         if isinstance(content, BaseException):
@@ -122,10 +130,14 @@ async def review_pull_request(
 ) -> Review:
     """Run the whole Security review for one PR and return what to post (nothing is posted)."""
     pr = await github.get_pull_request(repo, pr_number)
-    head_sha = pr["head"]["sha"]
+    head = pr["head"]
+    head_sha = head["sha"]
+    # head.repo is null when the fork the PR came from was deleted.
+    head_repo = (head["repo"] or {}).get("full_name")
+    pinned = {"head_sha": head_sha, "head_ref": head["ref"], "head_repo": head_repo}
     files = await github.list_pr_files(repo, pr_number)
     if reason := over_budget(files, settings):
-        return Review(head_sha=head_sha, skipped_reason=reason)
+        return Review(**pinned, skipped_reason=reason)
 
     diffs = parse_pr_files(files)
     with tempfile.TemporaryDirectory(prefix="reviewly-") as tmp:
@@ -133,7 +145,7 @@ async def review_pull_request(
         findings = await find_issues(diffs, Path(tmp), make_llm(settings))
 
     by_path = {d.path: d for d in diffs}
-    review = Review(head_sha=head_sha, findings=findings)
+    review = Review(**pinned, findings=findings)
     for finding in findings:
         line = first_changed_line(finding, by_path)
         review.comments.append(
