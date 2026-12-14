@@ -31,3 +31,12 @@ async def get_installation_token(
     )
     response.raise_for_status()
     return response.json()["token"]
+
+
+async def get_repo_installation_id(http: httpx.AsyncClient, app_jwt: str, repo: str) -> int:
+    """Which installation of the app covers this repo. The CLI has no webhook payload to ask."""
+    response = await http.get(
+        f"/repos/{repo}/installation", headers={"Authorization": f"Bearer {app_jwt}"}
+    )
+    response.raise_for_status()
+    return response.json()["id"]

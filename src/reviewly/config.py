@@ -10,13 +10,26 @@ from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
-class Settings(BaseSettings):
+class LLMSettings(BaseSettings):
+    """Which model to talk to. Kept separate so scripts can use an LLM without GitHub settings."""
+
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
+    llm_provider: str = "gemini"  # gemini | groq | ollama | claude | none
+    llm_api_key: SecretStr | None = None
+    llm_model: str | None = None  # empty means the provider's default model
+    llm_base_url: str | None = None  # empty means the provider's default URL
+
+
+class Settings(LLMSettings):
     github_app_id: str
     github_private_key_path: Path
     github_webhook_secret: SecretStr
     github_api_url: str = "https://api.github.com"
+
+    # Budget limits: bigger PRs are skipped with a polite comment instead of burning LLM quota.
+    max_files: int = 50
+    max_diff_lines: int = 2000
 
     def private_key(self) -> str:
         return self.github_private_key_path.read_text()

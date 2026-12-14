@@ -1,5 +1,7 @@
 """Small wrapper around the GitHub REST API calls Reviewly needs."""
 
+from urllib.parse import quote
+
 import httpx
 
 GITHUB_HEADERS = {
@@ -20,6 +22,21 @@ class GitHubClient:
     def __init__(self, http: httpx.AsyncClient, token: str) -> None:
         self._http = http
         self._auth = {"Authorization": f"Bearer {token}"}
+
+    async def get_pull_request(self, repo: str, pr_number: int) -> dict:
+        response = await self._http.get(f"/repos/{repo}/pulls/{pr_number}", headers=self._auth)
+        response.raise_for_status()
+        return response.json()
+
+    async def get_file(self, repo: str, path: str, ref: str) -> str:
+        """A file's text at one commit. The raw media type skips base64 and works up to 100 MB."""
+        response = await self._http.get(
+            f"/repos/{repo}/contents/{quote(path)}",
+            params={"ref": ref},
+            headers={**self._auth, "Accept": "application/vnd.github.raw+json"},
+        )
+        response.raise_for_status()
+        return response.text
 
     async def list_pr_files(self, repo: str, pr_number: int) -> list[dict]:
         """Return every changed file in the PR (GitHub pages them 100 at a time)."""
@@ -43,6 +60,17 @@ class GitHubClient:
         response = await self._http.post(
             f"/repos/{repo}/issues/{pr_number}/comments",
             json={"body": body},
+            headers=self._auth,
+        )
+        response.raise_for_status()
+
+    async def create_review(
+        self, repo: str, pr_number: int, commit_sha: str, body: str, comments: list[dict]
+    ) -> None:
+        """One review: a summary body plus inline comments, pinned to the commit we reviewed."""
+        response = await self._http.post(
+            f"/repos/{repo}/pulls/{pr_number}/reviews",
+            json={"commit_id": commit_sha, "body": body, "event": "COMMENT", "comments": comments},
             headers=self._auth,
         )
         response.raise_for_status()

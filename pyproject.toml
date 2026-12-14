@@ -6,16 +6,24 @@ readme = "README.md"
 requires-python = ">=3.12"
 license = { text = "MIT" }
 dependencies = [
-    "anthropic>=2.0",
     "fastapi>=0.115",
     "httpx>=0.27",
+    "openai>=1.50",
     "pydantic>=2.7",
     "pydantic-settings>=2.4",
     "pyjwt[crypto]>=2.9",
     "uvicorn[standard]>=0.30",
 ]
 
+[project.scripts]
+reviewly = "reviewly.cli:main"
+
 [project.optional-dependencies]
+# Static scanners. gitleaks is a Go binary: install it separately (see docs/phase2-security-agent.md).
+tools = [
+    "bandit>=1.8",
+    "semgrep>=1.100",
+]
 dev = [
     "pytest>=8",
     "ruff>=0.6",
