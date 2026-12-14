@@ -216,7 +216,7 @@ def table(rows: list[tuple[str, dict, dict]]) -> str:
     """A Markdown table with one row per (run name, run settings, provider run)."""
     out = [
         "| Run | Provider | Model | Min conf. | Precision | Recall | F1 | Bugs caught "
-        "| Findings | Tokens/PR | Sec/PR |",
+        "| True / all findings | Tokens/PR | Sec/PR |",
         "|---|---|---|---|---|---|---|---|---|---|---|",
     ]
     for name, result, run in rows:
@@ -224,7 +224,7 @@ def table(rows: list[tuple[str, dict, dict]]) -> str:
         out.append(
             f"| {name} | {run['provider']} | {run['model'] or '-'} | {result['min_confidence']} "
             f"| {fmt(m['precision'])} | {fmt(m['recall'])} | {fmt(m['f1'])} "
-            f"| {m['bugs_caught']}/{m['bugs']} | {m['findings']} "
+            f"| {m['bugs_caught']}/{m['bugs']} | {m['true_findings']}/{m['findings']} "
             f"| {m['tokens_per_pr']:.0f} | {m['seconds_per_pr']:.1f} |"
         )
     return "\n".join(out)
