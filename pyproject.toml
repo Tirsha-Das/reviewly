@@ -15,7 +15,15 @@ dependencies = [
     "uvicorn[standard]>=0.30",
 ]
 
+[project.scripts]
+reviewly = "reviewly.cli:main"
+
 [project.optional-dependencies]
+# Static scanners. gitleaks is a Go binary: install it separately (see README).
+tools = [
+    "bandit>=1.8",
+    "semgrep>=1.100",
+]
 dev = [
     "pytest>=8",
     "ruff>=0.6",

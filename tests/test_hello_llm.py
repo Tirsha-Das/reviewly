@@ -5,6 +5,8 @@ from pathlib import Path
 
 import pytest
 
+from reviewly.llm import PROVIDERS
+
 SCRIPT = Path(__file__).parent.parent / "scripts" / "hello_llm.py"
 spec = importlib.util.spec_from_file_location("hello_llm", SCRIPT)
 hello_llm = importlib.util.module_from_spec(spec)
@@ -21,7 +23,7 @@ def clean_env(monkeypatch) -> None:
 def test_defaults_to_gemini() -> None:
     client, model = hello_llm.make_client()
     assert "generativelanguage.googleapis.com" in str(client.base_url)
-    assert model == hello_llm.PROVIDERS["gemini"][1]
+    assert model == PROVIDERS["gemini"][1]
 
 
 def test_env_overrides_provider_model_and_url(monkeypatch) -> None:

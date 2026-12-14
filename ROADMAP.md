@@ -100,13 +100,13 @@ Opening a PR in the playground repo produces a comment within a few seconds.
 **Goal:** one real agent that finds real problems.
 
 ### Tasks
-- [ ] **Provider-agnostic LLM client** (`reviewly/llm.py`): one OpenAI-compatible client, configured by `LLM_PROVIDER`, `LLM_API_KEY`, `LLM_MODEL` and optional `LLM_BASE_URL`
+- [x] **Provider-agnostic LLM client** (`reviewly/llm.py`): one OpenAI-compatible client, configured by `LLM_PROVIDER`, `LLM_API_KEY`, `LLM_MODEL` and optional `LLM_BASE_URL`
   - Move the provider table from `scripts/hello_llm.py` into this module (the switch from `anthropic` to `openai` was done in Phase 0)
   - Validate every reply against the `Finding` schema; retry once, then drop invalid output
   - Retry with backoff on `429` (free-tier rate limits)
   - `LLM_PROVIDER=none` skips the LLM step and posts static-tool findings only
-- [ ] **Budget limits from day one**: max files and max diff size per PR; skip oversized PRs with a polite comment
-- [ ] Define the shared **`Finding` schema** (all agents will use it):
+- [x] **Budget limits from day one**: max files and max diff size per PR; skip oversized PRs with a polite comment
+- [x] Define the shared **`Finding` schema** (all agents will use it):
   ```python
   class Finding(BaseModel):
       agent: str            # "security"
@@ -120,12 +120,12 @@ Opening a PR in the playground repo produces a comment within a few seconds.
       suggested_fix: str | None
       confidence: float     # 0.0–1.0
   ```
-- [ ] Parse the diff into hunks: file, changed line ranges, surrounding context
-- [ ] Run static tools first (cheap and reliable): **Semgrep**, **Bandit** (Python), **gitleaks** (secrets)
-- [ ] Give the LLM the diff and the tool output. Ask it to (a) confirm or drop each tool hit and (b) find what the tools missed
-- [ ] Keep only findings on **changed lines** (don't blame the PR author for old code)
-- [ ] Post findings as **inline review comments** on the exact lines, plus one summary comment
-- [ ] Add a `--dry-run` CLI: `reviewly review <owner/repo> <pr_number>` prints findings without posting
+- [x] Parse the diff into hunks: file, changed line ranges, surrounding context
+- [x] Run static tools first (cheap and reliable): **Semgrep**, **Bandit** (Python), **gitleaks** (secrets)
+- [x] Give the LLM the diff and the tool output. Ask it to (a) confirm or drop each tool hit and (b) find what the tools missed
+- [x] Keep only findings on **changed lines** (don't blame the PR author for old code)
+- [x] Post findings as **inline review comments** on the exact lines, plus one summary comment
+- [x] Add a `--dry-run` CLI: `reviewly review <owner/repo> <pr_number>` prints findings without posting
 
 ### You'll learn
 OWASP Top 10, static analysis, prompt design, how to cut down false positives, how the GitHub review API works.
