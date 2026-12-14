@@ -109,7 +109,9 @@ def merge(findings: list[Finding]) -> list[Finding]:
     return kept
 
 
-async def _security(diffs: list[FileDiff], root: Path, llm: LLM | None, focus: list[str]):
+async def _security(
+    diffs: list[FileDiff], root: Path, llm: LLM | None, focus: list[str]
+) -> list[Finding]:
     """Run the static tools over root, then the Security agent on their output."""
     tool_findings = await asyncio.to_thread(run_static_tools, root)
     return await security.review(diffs, tool_findings, llm, focus)
