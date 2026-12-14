@@ -187,6 +187,7 @@ LLM_PROVIDER=gemini          # gemini | groq | ollama | claude | none
 LLM_API_KEY=your-key-here
 MAX_FILES=50
 MAX_DIFF_LINES=2000
+MAX_FIXES_PER_PR=1           # Fixer: fix the top finding per PR (0 = off; needs Docker)
 REDIS_URL=redis://localhost:6379
 DATABASE_URL=sqlite:///./reviewly.db
 MAX_COST_PER_PR_USD=0.50
@@ -205,6 +206,19 @@ Or run a review locally without posting anything:
 ```bash
 reviewly review <owner>/<repo> <pr_number> --dry-run
 ```
+
+Without `--dry-run` the review is posted and, if `MAX_FIXES_PER_PR` is above 0, the Fixer runs too.
+
+### The Fixer
+
+With `MAX_FIXES_PER_PR=1` (and Docker running), Reviewly tries to fix the top finding of each PR:
+
+1. Clone the PR branch and run its tests in the Docker sandbox: the **baseline**.
+2. The LLM edits the code with tool calls (`read_file`, `write_file`, `run_tests`); test files are off-limits.
+3. The fix ships only if no test that passed before now fails (max 3 test runs).
+4. Reviewly pushes `reviewly/fix-<pr>-<finding-id>` and opens a PR **into the PR's branch**, with the test results in the body. Otherwise it comments why there's no fix.
+
+The sandbox installs the repo's dependencies when it builds the image, then runs the tests with no network, 1 CPU, 1 GB memory, 256 processes, a time limit, a non-root user and a read-only filesystem. Python repos with `pytest` only, for now.
 
 ---
 
@@ -276,9 +290,9 @@ See [ROADMAP.md](ROADMAP.md) for the full phase-by-phase plan.
 
 - [ ] Phase 0 — Foundations
 - [ ] Phase 1 — Hello GitHub App
-- [ ] Phase 2 — Security agent
-- [ ] Phase 3 — Evaluation harness
-- [ ] Phase 4 — Docker sandbox + Fixer
+- [x] Phase 2 — Security agent
+- [x] Phase 3 — Evaluation harness
+- [x] Phase 4 — Docker sandbox + Fixer
 - [ ] Phase 5 — More reviewers + Orchestrator
 - [ ] Phase 6 — Test-coverage agent
 - [ ] Phase 7 — Production hardening

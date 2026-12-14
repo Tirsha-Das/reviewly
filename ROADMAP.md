@@ -179,25 +179,27 @@ Building datasets, evaluation methodology, precision/recall tradeoffs, experimen
 
 ### 4a. Sandbox
 Plain `docker run` on your own machine (free; Docker Desktop is free for personal use). No paid sandbox service.
-- [ ] `sandbox/runner.py`: clone the PR branch into a temp dir and start a container from a per-language image
-- [ ] Safety limits (a must, because you're running untrusted code):
+- [x] `sandbox/runner.py`: clone the PR branch into a temp dir and start a container from a per-language image
+- [x] Safety limits (a must, because you're running untrusted code):
   - `--network none` (no internet)
   - CPU, memory and PID limits (`--cpus 1 --memory 1g --pids-limit 256`)
   - wall-clock timeout (e.g. 5 minutes), then kill
   - non-root user, read-only root filesystem, only the repo mounted writable
-- [ ] Detect how to run tests (`pytest`, `npm test`, …) and install dependencies **in the image build step**, not at run time with network on
-- [ ] Return structured results: passed/failed, failing test names, trimmed output
+- [x] Detect how to run tests (`pytest`, `npm test`, …) and install dependencies **in the image build step**, not at run time with network on
+  - Done for Python (`pytest`, dependencies from `requirements*.txt` and `pyproject.toml`). Other languages wait for the multi-language stretch goal
+- [x] Return structured results: passed/failed, failing test names, trimmed output
 
 ### 4b. Fixer agent
-- [ ] Input: one `Finding` and the relevant file(s)
-- [ ] The agent loop, using **tool calls**: `read_file`, `write_file`, `run_tests`
+- [x] Input: one `Finding` and the relevant file(s)
+- [x] The agent loop, using **tool calls**: `read_file`, `write_file`, `run_tests`
   - Check that the chosen provider/model supports tool calling; if not, the Fixer is skipped with a clear message
-- [ ] Rules:
+- [x] Rules:
   - run the **baseline** tests first. If they already fail, record that and don't blame the fix
   - apply the patch, run the tests, read the failures, retry (**max 3 attempts**)
   - ship only if the tests pass **and** no test that passed before now fails
-- [ ] If successful: create branch `reviewly/fix-<pr>-<finding-id>`, commit, and open a PR **into the original PR branch**, linking the finding
-- [ ] If not: comment "couldn't produce a verified fix" with the reason
+- [x] If successful: create branch `reviewly/fix-<pr>-<finding-id>`, commit, and open a PR **into the original PR branch**, linking the finding
+- [x] If not: comment "couldn't produce a verified fix" with the reason
+- [x] Off by default: `MAX_FIXES_PER_PR` (in `.env`) sets how many of the top findings get a fix attempt
 
 ### You'll learn
 Docker security, agent loops, tool use, retry/stop logic, Git automation.
