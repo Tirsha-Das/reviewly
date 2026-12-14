@@ -20,7 +20,7 @@ def print_review(review: Review) -> None:
     if review.skipped_reason:
         print(review.skipped_reason)
         return
-    print(format_summary(review.findings))
+    print(format_summary(review.findings, review.agents, len(review.comments)))
     for comment in review.comments:
         print(f"\n--- {comment['path']}:{comment['line']}\n{comment['body']}")
 

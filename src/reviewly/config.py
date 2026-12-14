@@ -32,6 +32,8 @@ class Settings(LLMSettings):
     # Budget limits: bigger PRs are skipped with a polite comment instead of burning LLM quota.
     max_files: int = 50
     max_diff_lines: int = 2000
+    # Inline comments go on the top N findings only; the summary table lists them all.
+    max_inline_comments: int = 10
 
     # Fixer: how many of the top findings per PR get a fix attempt. 0 turns the Fixer off.
     # It needs Docker on the machine running Reviewly and an LLM that supports tool calling.
