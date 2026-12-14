@@ -4,6 +4,8 @@
 Reviewly reviews pull requests the way a senior engineer would: it runs specialized AI reviewers, merges their findings into one ranked report, and opens **fix PRs that are only shipped after the tests pass in a Docker sandbox.**
 
 > **Status:** 🚧 In development. See [ROADMAP.md](ROADMAP.md) for progress.
+>
+> **New here?** Open [docs/field-guide.html](docs/field-guide.html) in a browser: architecture, code walkthrough and setup in one page.
 
 ---
 

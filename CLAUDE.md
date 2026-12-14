@@ -24,6 +24,12 @@ Rules for anyone (human or AI) changing this repo. `ROADMAP.md` says *what* to b
 - New logic comes with a `pytest` test. Before opening a PR, `ruff check .` and `pytest` pass.
 - Tests never call real GitHub or real LLMs; use fakes (see `tests/conftest.py`).
 
+## Documentation
+
+- `docs/field-guide.html` is the one place that explains the whole project: architecture (as built and planned), how a PR flows through the code, what each function takes and returns, config, tests, known limits and a glossary. Write it so someone new to the project understands it.
+- Any change to behaviour, structure, setup or config, and every finished roadmap phase, updates the field guide in the same PR. Also tick the matching `ROADMAP.md` boxes and update `README.md` if usage changed.
+- A pure refactor or a fix with no visible change updates only what became untrue.
+
 ## Security and cost
 
 - Never commit secrets (`.env`, `*.pem`, API keys). Settings come from environment variables via `reviewly.config`.
