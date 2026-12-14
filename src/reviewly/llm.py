@@ -31,17 +31,25 @@ MAX_RETRIES = 6
 
 @dataclass
 class LLM:
-    """An OpenAI-compatible async client plus the model name to send requests to."""
+    """An OpenAI-compatible async client, the model to use, and the tokens it has used so far."""
 
     client: AsyncOpenAI
     model: str
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
 
     async def complete(self, messages: list[dict]) -> str:
-        """Send chat messages and return the reply text ("" if the model sent none)."""
+        """Send chat messages, add the reply's token usage to the totals, return the reply text.
+
+        Returns "" if the model sent no text. Usage is skipped if the provider doesn't report it.
+        """
         response = await self.client.chat.completions.create(
             model=self.model,
             messages=messages,  # type: ignore[arg-type]
         )
+        if response.usage:
+            self.prompt_tokens += response.usage.prompt_tokens
+            self.completion_tokens += response.usage.completion_tokens
         return response.choices[0].message.content or ""
 
 

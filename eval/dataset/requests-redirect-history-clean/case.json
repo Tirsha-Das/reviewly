@@ -1,0 +1,5 @@
+{
+  "source": "Requests PR #7328: ordinary bug fix with a test, no security issue",
+  "fix_commit": "https://github.com/psf/requests/commit/ef439eb779c1eba7cbdeeeb302b11e1e061b4b7d",
+  "bugs": []
+}

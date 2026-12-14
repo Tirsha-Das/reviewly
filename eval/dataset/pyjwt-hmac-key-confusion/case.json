@@ -1,0 +1,12 @@
+{
+  "source": "CVE-2022-29217 (GHSA-ffqj-6fqr-9h24): HMAC accepted some public keys as secrets (algorithm confusion)",
+  "fix_commit": "https://github.com/jpadilla/pyjwt/commit/9c528670c455b8d948aff95ed50e22940d1ad3fc",
+  "bugs": [
+    {
+      "file": "jwt/algorithms.py",
+      "line_start": 186,
+      "line_end": 193,
+      "category": "algorithm-confusion"
+    }
+  ]
+}

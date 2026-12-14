@@ -1,0 +1,12 @@
+{
+  "source": "Starlette PR #801: CORS allow_origin_regex used match() instead of fullmatch()",
+  "fix_commit": "https://github.com/encode/starlette/commit/20973f2ed31f4fe7faca988f8590fe3eaf70541e",
+  "bugs": [
+    {
+      "file": "starlette/middleware/cors.py",
+      "line_start": 90,
+      "line_end": 92,
+      "category": "cors-origin-bypass"
+    }
+  ]
+}
