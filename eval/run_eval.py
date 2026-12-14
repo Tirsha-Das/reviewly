@@ -201,7 +201,9 @@ def git_sha() -> str:
         ).stdout.strip()
 
     try:
-        dirty = "-dirty" if git("status", "--porcelain", "--untracked-files=no") else ""
+        # Saved runs and the report change on every run, so they don't make a checkout dirty.
+        changed = git("status", "--porcelain", "-uno", "--", ":/", ":(top,exclude)eval/results")
+        dirty = "-dirty" if changed else ""
         return git("rev-parse", "--short", "HEAD") + dirty
     except (OSError, subprocess.CalledProcessError):
         return "unknown"

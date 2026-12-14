@@ -231,31 +231,31 @@ test_command: "pytest -q"
 
 ## Evaluation
 
-Reviewly is evaluated on a labeled dataset built from real bug-fix commits (sourced from **BugsInPy** and **CVEfixes**), plus clean PRs to measure false alarms.
+Reviewly is measured on a labeled dataset in `eval/dataset/`: real security fixes from open-source Python projects (CVE/GHSA advisories, the source **CVEfixes** uses), plus clean PRs to measure false alarms. Each case is a fake PR that goes through the same review code as a real one.
 
-- **Buggy commit** → run Reviewly on it as if it were a PR
-- **Fix commit** → tells us where the real bug was
-- A finding counts as correct if it points to the labeled file within a few lines of the bug
+- **Fix commit, reversed** → a PR that introduces the bug; Reviewly reviews it
+- **Labeled lines** → where the bug is in that PR
+- A finding counts as correct if it is in the labeled file within 3 lines of the bug (`--tolerance`)
 
 ```bash
-python eval/run_eval.py --agent all --dataset eval/dataset
+python eval/run_eval.py                              # provider from .env
+python eval/run_eval.py --provider none gemini groq  # compare providers (keys: GEMINI_API_KEY, GROQ_API_KEY)
+python eval/run_eval.py --min-confidence 0.5         # try a confidence threshold
 ```
+
+Every run is saved to `eval/results/<date>_<git-sha>.json`, and `eval/results/report.md` compares all saved runs. See `eval/dataset/README.md` to add cases.
 
 ### Results
 
-*To be filled in from real eval runs. These numbers are not yet measured.*
+5 cases (4 bugs, 1 clean), so one bug moves recall by 25%: read them as a trend.
 
-| Agent | Precision | Recall | F1 | Avg cost / PR | Avg time / PR |
-|---|---|---|---|---|---|
-| Security | – | – | – | – | – |
-| Performance | – | – | – | – | – |
-| Combined | – | – | – | – | – |
+| Run | Provider | Precision | Recall | Bugs caught | True / all findings | Time / PR |
+|---|---|---|---|---|---|---|
+| Static tools only (Bandit + gitleaks) | `none` | 0.00 | 0.00 | 0/4 | 0/5 | 0.9 s |
+| … after skipping Bandit's `assert` check | `none` | 0.00 | 0.00 | 0/4 | 0/1 | 0.8 s |
+| With an LLM | `gemini`, `groq`, … | – | – | – | – | – |
 
-| Fixer | Value |
-|---|---|
-| Fixes attempted | – |
-| Fixes passing tests | – |
-| Avg attempts per fix | – |
+The scanners catch none of these real bugs: they are logic flaws (a regex `match` that should be `fullmatch`, `commonprefix` instead of `commonpath`), not known-bad patterns. That gap is what the LLM step is for. LLM rows are filled in by running the eval with your own key.
 
 ---
 
