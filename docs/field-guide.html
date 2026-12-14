@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Reviewly field guide</title>
-<meta name="claude:search" content="The complete field guide to Reviewly, a GitHub App that will review pull requests with AI agents. Covers the architecture as built and as planned, how one pull request flows through the code, what every function takes in and gives back, setup, tests, known limits, a glossary and roadmap status. Black and white with mint panels, an interactive step-through and an architecture diagram. Also called a project handbook or onboarding guide.">
+<meta name="claude:search" content="The complete field guide to Reviewly, a GitHub App that reviews pull requests with AI agents. Covers the architecture as built and as planned, how one pull request flows through the code, what every function takes in and gives back, setup, tests, known limits, a glossary and roadmap status. Black and white with mint panels, an interactive step-through and an architecture diagram. Also called a project handbook or onboarding guide.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
 <style>
@@ -106,9 +106,9 @@ footer{color:var(--soft);font-size:14px}
 
 <header class="band" style="padding-bottom:24px"><div class="wrap">
 <h1>Reviewly field guide</h1>
-<p class="lead">Reviewly is a GitHub App that will review pull requests with specialist AI agents and open fixes that pass the tests. Today, at the end of Phase 1, it receives pull request events securely and replies with a comment. No AI runs in the server yet.</p>
+<p class="lead">Reviewly is a GitHub App that will review pull requests with specialist AI agents and open fixes that pass the tests. Today, at the end of Phase 2, its Security agent reviews each pull request: static scanners find candidates, an LLM of your choice confirms them and adds what they missed, and Reviewly posts inline comments on the exact lines the PR added.</p>
 <div class="phases" aria-label="Roadmap progress">
-<div class="done"><b>0</b>Foundations</div><div class="done"><b>1</b>Hello GitHub App</div><div><b>2</b>Security agent</div><div><b>3</b>Eval harness</div><div><b>4</b>Sandbox + Fixer</div><div><b>5</b>Reviewers + Orchestrator</div><div><b>6</b>Test-coverage agent</div><div><b>7</b>Production</div><div><b>8</b>Showcase</div>
+<div class="done"><b>0</b>Foundations</div><div class="done"><b>1</b>Hello GitHub App</div><div class="done"><b>2</b>Security agent</div><div><b>3</b>Eval harness</div><div><b>4</b>Sandbox + Fixer</div><div><b>5</b>Reviewers + Orchestrator</div><div><b>6</b>Test-coverage agent</div><div><b>7</b>Production</div><div><b>8</b>Showcase</div>
 </div>
 <p style="font-size:14px;color:var(--soft);margin:0">Filled = done. Plan and estimates: <code>ROADMAP.md</code>. Rules for changing code: <code>CLAUDE.md</code>.</p>
 </div></header>
@@ -122,11 +122,11 @@ footer{color:var(--soft);font-size:14px}
   <div class="arr" aria-hidden="true">→</div>
   <div class="box"><b>FastAPI server</b><small><code>POST /webhook</code>: check signature, reply 202.<br><code>GET /health</code>: alive check.</small></div>
   <div class="arr" aria-hidden="true">→</div>
-  <div class="box"><b>Background handler</b><small>JWT → installation token → list files → build text.</small></div>
+  <div class="box"><b>Background review</b><small>Token → PR files → budget check → scanners (Semgrep, Bandit, gitleaks) → LLM check.</small></div>
   <div class="arr" aria-hidden="true">→</div>
-  <div class="box"><b>GitHub REST API</b><small>Posts “👋 Reviewly saw N changed files.” on the PR.</small></div>
+  <div class="box"><b>GitHub REST API</b><small>Posts one review: a summary table plus inline comments on changed lines.</small></div>
 </div>
-<p style="margin:16px 0 0">One process on your machine. No database, no queue, no LLM. Secrets come from <code>.env</code>.</p>
+<p style="margin:16px 0 0">One process on your machine, plus the LLM you pick in <code>.env</code> (Gemini, Groq, Ollama, Claude, or <code>none</code> for scanners only). No database, no queue. Secrets come from <code>.env</code>.</p>
 </div></div>
 
 <nav class="links" aria-label="Sections">
@@ -145,14 +145,14 @@ footer{color:var(--soft);font-size:14px}
 <div class="row"><div class="box plan"><b>Orchestrator (plain Python, not an LLM)</b><small>Picks reviewers by changed files, runs them in parallel with <code>asyncio.gather</code>, merges, removes duplicates, ranks</small><span class="tag">Phase 5</span></div></div>
 <div class="down" aria-hidden="true">↓</div>
 <div class="row r4">
-  <div class="box plan"><b>Security</b><small>Semgrep, Bandit, gitleaks, then LLM confirms and adds</small><span class="tag">Phase 2</span></div>
+  <div class="box"><b>Security</b><small>Semgrep, Bandit, gitleaks, then LLM confirms and adds</small><span class="tag">built</span></div>
   <div class="box plan"><b>Performance</b><small>N+1 queries, slow loops, blocking I/O</small><span class="tag">Phase 5</span></div>
   <div class="box plan"><b>Test coverage</b><small>Finds untested changed lines, writes tests</small><span class="tag">Phase 6</span></div>
   <div class="box plan"><b>Style / architecture</b><small>Naming, duplication, repo rules from <code>.reviewly.yml</code></small><span class="tag">Phase 5</span></div>
 </div>
 <div class="down" aria-hidden="true">↓</div>
 <div class="row r3">
-  <div class="box plan"><b>Report</b><small>Inline comments on exact lines plus one summary</small><span class="tag">Phase 2</span></div>
+  <div class="box"><b>Report</b><small>Inline comments on exact lines plus one summary</small><span class="tag">built</span></div>
   <div class="box plan"><b>Fixer agent</b><small>Tool-call loop: <code>read_file</code>, <code>write_file</code>, <code>run_tests</code>; up to 3 tries</small><span class="tag">Phase 4</span></div>
   <div class="box plan"><b>Docker sandbox</b><small>No network, CPU, memory and time limits. Fix PR opens only if tests pass</small><span class="tag">Phase 4</span></div>
 </div>
@@ -166,19 +166,26 @@ footer{color:var(--soft);font-size:14px}
 <tr><td><code>src/reviewly/api/routes/webhook.py</code></td><td>The door GitHub knocks on. Checks the signature, filters events, queues the work, replies 202.</td><td><code>webhook()</code></td></tr>
 <tr><td><code>src/reviewly/api/routes/health.py</code></td><td>Liveness check.</td><td><code>health()</code></td></tr>
 <tr><td><code>src/reviewly/api/signature.py</code></td><td>Proves a webhook came from GitHub (HMAC-SHA256).</td><td><code>sign()</code>, <code>is_valid_signature()</code></td></tr>
-<tr><td><code>src/reviewly/handlers.py</code></td><td>What to do with a PR event: the background job and the real work.</td><td><code>process_pull_request()</code>, <code>handle_pull_request()</code>, <code>hello_comment()</code></td></tr>
-<tr><td><code>src/reviewly/github/auth.py</code></td><td>Logs in as the app: JWT, then installation token.</td><td><code>create_app_jwt()</code>, <code>get_installation_token()</code></td></tr>
-<tr><td><code>src/reviewly/github/client.py</code></td><td>The GitHub REST calls Reviewly needs.</td><td><code>make_http_client()</code>, <code>GitHubClient</code></td></tr>
-<tr><td><code>src/reviewly/config.py</code></td><td>Reads settings and secrets from <code>.env</code>.</td><td><code>Settings</code>, <code>get_settings()</code></td></tr>
-<tr><td><code>scripts/hello_llm.py</code></td><td>Phase 0 practice: ask a free LLM for JSON that matches a schema. Not used by the server.</td><td><code>make_client()</code>, <code>CodeOpinion</code></td></tr>
-<tr><td><code>tests/</code></td><td>21 pytest tests with fake GitHub and fake keys. No real network calls.</td><td><code>conftest.py</code> fixtures</td></tr>
+<tr><td><code>src/reviewly/handlers.py</code></td><td>What to do with a PR event: the background job logs in as the app, then runs and posts a review.</td><td><code>process_pull_request()</code>, <code>handle_pull_request()</code></td></tr>
+<tr><td><code>src/reviewly/review.py</code></td><td>One PR end to end: fetch, budget check, download, scan, ask the agent, keep changed lines, format, post. Shared by the webhook and the CLI.</td><td><code>review_pull_request()</code>, <code>post_review()</code>, <code>over_budget()</code>, <code>first_changed_line()</code>, <code>format_summary()</code>, <code>format_comment()</code>, <code>Review</code></td></tr>
+<tr><td><code>src/reviewly/agents/security.py</code></td><td>The Security agent: builds the prompt, asks the LLM, falls back to scanner findings if the LLM is off or fails.</td><td><code>review()</code>, <code>build_prompt()</code>, <code>SYSTEM_PROMPT</code></td></tr>
+<tr><td><code>src/reviewly/static_tools.py</code></td><td>Runs Semgrep, Bandit and gitleaks if installed, and turns their JSON into findings. Secrets are redacted.</td><td><code>run_static_tools()</code>, <code>parse_bandit()</code>, <code>parse_semgrep()</code>, <code>parse_gitleaks()</code></td></tr>
+<tr><td><code>src/reviewly/llm.py</code></td><td>One OpenAI-compatible client for every provider. Retries 429s, checks replies against <code>Finding</code>, retries once, drops what is still invalid.</td><td><code>PROVIDERS</code>, <code>resolve_provider()</code>, <code>make_llm()</code>, <code>LLM</code>, <code>ask_for_findings()</code>, <code>parse_findings()</code>, <code>extract_json()</code></td></tr>
+<tr><td><code>src/reviewly/diff.py</code></td><td>Reads GitHub's patches: which new-file line numbers the PR added, and a numbered diff for the LLM.</td><td><code>parse_pr_files()</code>, <code>walk_patch()</code>, <code>numbered_patch()</code>, <code>FileDiff</code></td></tr>
+<tr><td><code>src/reviewly/findings.py</code></td><td>The shared <code>Finding</code> schema every agent returns, and severity ranking.</td><td><code>Finding</code>, <code>rank()</code></td></tr>
+<tr><td><code>src/reviewly/cli.py</code></td><td>The <code>reviewly</code> command: review a PR by hand, with <code>--dry-run</code> to print instead of post.</td><td><code>main()</code>, <code>run_review()</code>, <code>print_review()</code></td></tr>
+<tr><td><code>src/reviewly/github/auth.py</code></td><td>Logs in as the app: JWT, then installation token. The CLI also looks up which installation covers a repo.</td><td><code>create_app_jwt()</code>, <code>get_installation_token()</code>, <code>get_repo_installation_id()</code></td></tr>
+<tr><td><code>src/reviewly/github/client.py</code></td><td>The GitHub REST calls Reviewly needs: PR details, changed files, file contents, comments and reviews.</td><td><code>make_http_client()</code>, <code>GitHubClient</code></td></tr>
+<tr><td><code>src/reviewly/config.py</code></td><td>Reads settings and secrets from <code>.env</code>. <code>LLMSettings</code> holds the LLM part alone, so scripts don't need GitHub settings.</td><td><code>LLMSettings</code>, <code>Settings</code>, <code>get_settings()</code></td></tr>
+<tr><td><code>scripts/hello_llm.py</code></td><td>Phase 0 practice: ask an LLM for JSON that matches a schema. Uses the provider table in <code>llm.py</code>. Not used by the server.</td><td><code>make_client()</code>, <code>CodeOpinion</code></td></tr>
+<tr><td><code>tests/</code></td><td>43 pytest tests with fake GitHub, fake LLMs and fake keys. No real network calls.</td><td><code>conftest.py</code> fixtures</td></tr>
 <tr><td><code>docs/phase1-setup.md</code></td><td>Step-by-step GitHub App setup and troubleshooting.</td><td></td></tr>
 </tbody></table></div>
 </div></section>
 
 <section class="band" id="flow"><div class="wrap">
 <h2>One PR, step by step</h2>
-<p>Example: PR #1 in <code>tirsha/reviewly-playground</code>. Click a step or use the arrow keys. IDs and tokens shown are made up.</p>
+<p>Example: PR #1 in <code>tirsha/reviewly-playground</code> adds <code>app/users.py</code> with an AWS key on line 2 and <code>cursor.execute(f"SELECT * FROM users WHERE id={user_id}")</code> on line 5. Click a step or use the arrow keys. IDs, tokens and keys shown are made up.</p>
 <div class="flow">
   <ol class="rail" id="rail" aria-label="Steps"></ol>
   <div class="card" aria-live="polite">
@@ -197,12 +204,23 @@ footer{color:var(--soft);font-size:14px}
 <h3>Why reply 202 first and work afterwards?</h3>
 <p>GitHub waits only 10 seconds for an answer. Talking to GitHub's API takes a few seconds, so <code>webhook()</code> answers at once and hands the slow part to a background task.</p>
 <h3>How the steps nest in the code</h3>
-<pre><code>app_jwt = create_app_jwt(app_id, private_key)                         # ID card
-token = await get_installation_token(http, app_jwt, installation_id)  # room key
-github = GitHubClient(http, token)                                    # key in pocket
-files = await github.list_pr_files(repo, pr_number)                   # read
-await github.post_comment(repo, pr_number, hello_comment(len(files))) # write the text, then send it</code></pre>
-<p>In the last line Python runs the inner call first: <code>hello_comment</code> only builds the text; <code>post_comment</code> sends it to GitHub. There is no lasting connection: each call is a separate HTTP request that carries the token.</p>
+<pre><code># handlers.handle_pull_request
+app_jwt = create_app_jwt(settings.github_app_id, settings.private_key())  # ID card
+token = await get_installation_token(http, app_jwt, installation_id)       # room key
+github = GitHubClient(http, token)                                         # key in pocket
+review = await review_pull_request(github, repo, pr_number, settings)      # do the review
+await post_review(github, repo, pr_number, review)                         # send it
+
+# review.review_pull_request, inside
+pr = await github.get_pull_request(repo, pr_number)          # head commit SHA
+files = await github.list_pr_files(repo, pr_number)          # patches
+if reason := over_budget(files, settings): ...               # too big: polite comment
+diffs = parse_pr_files(files)                                # added line numbers
+await _download(github, repo, head_sha, diffs, tmp)          # files at head commit
+tool_findings = await asyncio.to_thread(run_static_tools, tmp)
+found = await security.review(diffs, tool_findings, make_llm(settings))
+for finding in rank(found): first_changed_line(...)          # keep changed lines only</code></pre>
+<p><code>review_pull_request</code> never posts anything; <code>post_review</code> does. That split is what lets <code>reviewly review --dry-run</code> print a review without touching the PR. There is no lasting connection: each call is a separate HTTP request that carries the token.</p>
 </div></section>
 
 <section class="band" id="chain"><div class="wrap">
@@ -231,7 +249,9 @@ await github.post_comment(repo, pr_number, hello_comment(len(files))) # write th
 <tr><td><code>webhook secret</code></td><td><code>.env</code>: <code>GITHUB_WEBHOOK_SECRET</code></td><td><code>is_valid_signature</code></td></tr>
 <tr><td><code>app_jwt</code></td><td>Made by <code>create_app_jwt</code></td><td><code>get_installation_token</code></td></tr>
 <tr><td><code>token</code></td><td>Made by GitHub, via <code>get_installation_token</code></td><td><code>GitHubClient</code></td></tr>
-<tr><td><code>files</code></td><td>Made by GitHub, via <code>list_pr_files</code></td><td><code>hello_comment(len(files))</code></td></tr>
+<tr><td><code>head_sha</code></td><td>Made by GitHub, via <code>get_pull_request</code></td><td><code>get_file</code>, <code>create_review</code></td></tr>
+<tr><td><code>files</code></td><td>Made by GitHub, via <code>list_pr_files</code></td><td><code>over_budget</code>, <code>parse_pr_files</code></td></tr>
+<tr><td>LLM settings, budget limits</td><td><code>.env</code>: <code>LLM_*</code>, <code>MAX_FILES</code>, <code>MAX_DIFF_LINES</code></td><td><code>make_llm</code>, <code>over_budget</code></td></tr>
 </tbody></table></div>
 </div></section>
 
@@ -243,9 +263,12 @@ await github.post_comment(repo, pr_number, hello_comment(len(files))) # write th
 <tr><td><code>GITHUB_PRIVATE_KEY_PATH</code></td><td>Path to the app's private key, e.g. <code>./secrets/reviewly.pem</code></td><td>App page → Private keys → Generate</td></tr>
 <tr><td><code>GITHUB_WEBHOOK_SECRET</code></td><td>Shared password for signing webhooks</td><td>You make it up; paste the same value into the app</td></tr>
 <tr><td><code>GITHUB_API_URL</code></td><td>Optional, default <code>https://api.github.com</code></td><td>Change only for GitHub Enterprise</td></tr>
-<tr><td><code>LLM_PROVIDER</code>, <code>LLM_API_KEY</code>, <code>LLM_MODEL</code>, <code>LLM_BASE_URL</code></td><td>Only read by <code>scripts/hello_llm.py</code> today</td><td>Free key from Gemini or Groq, or none for Ollama</td></tr>
+<tr><td><code>LLM_PROVIDER</code></td><td><code>gemini</code> (default), <code>groq</code>, <code>ollama</code>, <code>claude</code> (paid, optional) or <code>none</code> (scanners only)</td><td>You choose</td></tr>
+<tr><td><code>LLM_API_KEY</code></td><td>Key for that provider; not needed for Ollama or <code>none</code></td><td>Free key from Gemini or Groq</td></tr>
+<tr><td><code>LLM_MODEL</code>, <code>LLM_BASE_URL</code></td><td>Optional overrides of the provider's default model and URL; both together reach any other OpenAI-compatible provider</td><td>Provider docs</td></tr>
+<tr><td><code>MAX_FILES</code>, <code>MAX_DIFF_LINES</code></td><td>Budget limits, default 50 files and 2000 changed lines. Bigger PRs get a polite skip comment</td><td>You choose</td></tr>
 </tbody></table></div>
-<p>The webhook secret is a <code>SecretStr</code>: printing it shows <code>**********</code>; the real value comes out only through <code>.get_secret_value()</code>.</p>
+<p>The webhook secret and <code>LLM_API_KEY</code> are <code>SecretStr</code>: printing it shows <code>**********</code>; the real value comes out only through <code>.get_secret_value()</code>.</p>
 </div></section>
 
 <section class="band" id="run"><div class="wrap">
@@ -254,25 +277,39 @@ await github.post_comment(repo, pr_number, hello_comment(len(files))) # write th
 <pre><code># once per terminal
 .\.venv\Scripts\Activate.ps1
 
+# once: install, with the Bandit and Semgrep scanners
+pip install -e ".[dev,tools]"
+# gitleaks is a separate binary: https://github.com/gitleaks/gitleaks#installing
+
 # check everything still works (no keys needed)
 pytest
 ruff check .
+
+# check your LLM key works
+python scripts/hello_llm.py
+
+# review a PR without posting anything
+reviewly review tirsha/reviewly-playground 1 --dry-run
 
 # terminal 1: relay webhooks to your laptop
 npx smee-client --url https://smee.io/YOUR-CHANNEL --target http://localhost:8000/webhook
 
 # terminal 2: the server
 uvicorn reviewly.app:app --reload --port 8000</code></pre>
-<p>Then open a PR in your playground repo. Within seconds it gets “👋 Reviewly saw N changed files.” and the server log ends with <code>Commented on owner/repo#1 (N files)</code>. Check <code>http://localhost:8000/health</code> shows <code>{"status":"ok"}</code>.</p>
+<p>Then open a PR in your playground repo. After the scanners and the LLM finish it gets a review titled “Reviewly security review”, and the server log ends with <code>Reviewed owner/repo#1: N finding(s)</code>. Check <code>http://localhost:8000/health</code> shows <code>{"status":"ok"}</code>.</p>
 </div></section>
 
 <section class="band" id="tests"><div class="wrap">
 <h2>Tests</h2>
-<p>21 tests. GitHub is faked with <code>httpx.MockTransport</code>, keys are generated per run in <code>tests/conftest.py</code>, and no test calls a real LLM.</p>
+<p>43 tests. GitHub is faked with <code>httpx.MockTransport</code>, the LLM with a small <code>FakeLLM</code> class, keys are generated per run in <code>tests/conftest.py</code>, and no test calls a real LLM. One test runs real Bandit when it is installed and is skipped otherwise.</p>
 <div class="scroll"><table class="kv stack"><thead><tr><th>File</th><th>Tests</th><th>Proves</th></tr></thead><tbody>
 <tr><td><code>test_signature.py</code></td><td>5</td><td>Right signature passes; missing, wrong secret, tampered body and old <code>sha1=</code> format fail</td></tr>
 <tr><td><code>test_webhook.py</code></td><td>6</td><td>Health works; unsigned or badly signed requests get 401; ping gets pong; other events ignored; PR events queued with 202</td></tr>
-<tr><td><code>test_handlers.py</code></td><td>5</td><td>Comment text and count; paging past 100 files; closed PRs ignored; singular wording; background errors logged, not raised</td></tr>
+<tr><td><code>test_handlers.py</code></td><td>6</td><td>End to end with a fake GitHub: inline comment on the changed line, sent with the installation token; findings on old lines dropped; both budget limits post a polite comment; paging past 100 files; closed PRs ignored; background errors logged</td></tr>
+<tr><td><code>test_llm.py</code></td><td>10</td><td>Provider table and overrides; <code>none</code> means no LLM; unknown provider rejected; code fences stripped; agent name set by us; retry once with the errors; invalid items dropped; <code>None</code> when never JSON</td></tr>
+<tr><td><code>test_security_agent.py</code></td><td>4</td><td>No LLM returns scanner findings; the LLM sees numbered lines and scanner hits; LLM errors fall back to scanner findings; ranking puts critical first</td></tr>
+<tr><td><code>test_static_tools.py</code></td><td>4</td><td>Each parser maps fields; Bandit passwords and gitleaks secrets never appear; real Bandit flags the roadmap's SQL line</td></tr>
+<tr><td><code>test_diff.py</code></td><td>3</td><td>Added lines use new-file numbers across hunks; ranges group; removed and binary files skipped</td></tr>
 <tr><td><code>test_auth.py</code></td><td>1</td><td>JWT is signed with the key and lives at most 10 minutes</td></tr>
 <tr><td><code>test_hello_llm.py</code></td><td>3</td><td>Provider defaults, env overrides, unknown provider exits</td></tr>
 <tr><td><code>test_smoke.py</code></td><td>1</td><td>The package imports</td></tr>
@@ -286,15 +323,20 @@ uvicorn reviewly.app:app --reload --port 8000</code></pre>
 <tr><td>No duplicate check</td><td>Redelivering a webhook posts the same comment again</td><td>Idempotency by commit SHA, Phase 7</td></tr>
 <tr><td>Weak webhook secrets accepted</td><td>An empty secret or <code>change-me</code> would let anyone forge webhooks</td><td>Minimum length on the setting (audit finding)</td></tr>
 <tr><td><code>/health</code> doesn't check config</td><td>Shows ok even when <code>.env</code> is missing values; webhooks then fail with 500</td><td>Load settings in <code>health()</code> (audit finding)</td></tr>
+<tr><td>No de-duplication across scanners</td><td>With <code>LLM_PROVIDER=none</code>, Semgrep and Bandit can both flag one line. The LLM step usually merges them</td><td>Orchestrator merge, Phase 5</td></tr>
+<tr><td>One review per push</td><td>Every push (<code>synchronize</code>) posts a new review; old reviews stay</td><td>Idempotency, Phase 7</td></tr>
+<tr><td>Semgrep needs the internet</td><td>It downloads the <code>p/security-audit</code> rules from semgrep.dev on each run; offline it is skipped</td><td>Cache rules locally if this becomes a problem</td></tr>
+<tr><td>Python-focused</td><td>Bandit reads only Python. Semgrep, gitleaks and the LLM read any language</td><td>Stretch goal: more languages</td></tr>
+<tr><td>Not measured yet</td><td>Nobody knows the agent's precision or recall</td><td>Eval harness, Phase 3</td></tr>
 <tr><td>New token for every event</td><td>One extra API call per PR event; fine at personal scale</td><td>Cache tokens if load grows</td></tr>
 </tbody></table></div>
 </div></section>
 
 <section class="band" id="ai"><div class="wrap">
 <h2>AI in this project</h2>
-<p><b>Today:</b> none in the server. <code>scripts/hello_llm.py</code> is practice for structured output: the model must reply with JSON matching a Pydantic schema.</p>
+<p><b>Today:</b> one agent, Security. It is a single focused prompt, not a loop: the LLM gets the numbered diff plus the scanner findings and must reply with <code>{"findings": [...]}</code> matching the <code>Finding</code> schema. Plain code checks every item, sends errors back once, drops what is still invalid, and decides where comments go. If the LLM is off or fails, the scanner findings are posted on their own. <code>scripts/hello_llm.py</code> is the same structured-output idea on a tiny example.</p>
 <p><b>Planned:</b> a <b>multi-agent</b> system coordinated by plain code. Each agent is one focused LLM prompt that returns <code>Finding</code> JSON. The Orchestrator picks agents with fixed rules, not an LLM, so results are repeatable and measurable. The Fixer is the only agent with a loop: it uses <b>tool calls</b> (<code>read_file</code>, <code>write_file</code>, <code>run_tests</code>) until the tests pass or it has tried 3 times.</p>
-<p><b>Not planned:</b> MCP (no outside app needs Reviewly's tools), RAG (the diff plus nearby lines fits the model's context; embeddings are only a stretch idea), agent frameworks or fine-tuning. One OpenAI-compatible client talks to Gemini, Groq or Ollama, chosen in <code>.env</code>.</p>
+<p><b>Not planned:</b> MCP (no outside app needs Reviewly's tools), RAG (the diff plus nearby lines fits the model's context; embeddings are only a stretch idea), agent frameworks or fine-tuning. One OpenAI-compatible client in <code>reviewly/llm.py</code> talks to Gemini, Groq, Ollama or Claude, chosen in <code>.env</code>.</p>
 </div></section>
 
 <section class="band" id="glossary"><div class="wrap">
@@ -307,7 +349,7 @@ uvicorn reviewly.app:app --reload --port 8000</code></pre>
 <p>Every change that alters behaviour, structure, setup or finishes a roadmap phase updates this guide in the same pull request (rule in <code>CLAUDE.md</code>). Check, in order: the phase strip, both architecture diagrams, the modules table, the step-through, config, tests, known limits and the glossary.</p>
 </div></section>
 
-<footer class="band"><div class="wrap">Reviewly field guide · reflects the code at the end of Phase 1.</div></footer>
+<footer class="band"><div class="wrap">Reviewly field guide · reflects the code at the end of Phase 2.</div></footer>
 
 <script>
 {
@@ -320,13 +362,20 @@ const S=[
  {t:"webhook()",fn:"webhook()",f:"src/reviewly/api/routes/webhook.py",what:"Reads the body, checks the signature, answers ping, ignores other events, then queues the PR work and replies at once.",i:"request, background, x_github_event, x_hub_signature_256 (FastAPI fills these from the message)",o:"202 {\"status\": \"accepted\"}, or 401 if the signature is wrong.",d:'background.add_task(process_pull_request, payload)\nreturn {"status": "accepted"}',l:'"POST /webhook HTTP/1.1" 202 Accepted'},
  {t:"is_valid_signature()",fn:"is_valid_signature()",f:"src/reviewly/api/signature.py",what:"Recomputes the HMAC-SHA256 signature with your secret and compares it with GitHub's using compare_digest, which takes the same time wherever the strings differ.",i:"secret (str), body (bytes), signature_header (str or None)",o:"True or False",d:'sign(secret, body)  ->  "sha256=9f2c...e1a"\nmatches the header  ->  True',l:""},
  {t:"process_pull_request()",fn:"process_pull_request()",f:"src/reviewly/handlers.py",what:"The background job. Loads settings, opens a connection to api.github.com, calls handle_pull_request(), and logs any error instead of crashing.",i:"payload (dict)",o:"Nothing (None).",d:'settings.github_app_id  ->  "6185056"\nsettings.private_key()  ->  "-----BEGIN PRIVATE KEY-----..."',l:""},
- {t:"handle_pull_request()",fn:"handle_pull_request()",f:"src/reviewly/handlers.py",what:"Stops unless the action is opened, synchronize or reopened. Pulls four values out of the payload, then runs the next five steps.",i:"payload, http, app_id, private_key",o:"Nothing: it posts a comment as a side effect.",d:'action          = "opened"\nrepo            = "tirsha/reviewly-playground"\npr_number       = 1\ninstallation_id = 12345678',l:""},
+ {t:"handle_pull_request()",fn:"handle_pull_request()",f:"src/reviewly/handlers.py",what:"Stops unless the action is opened, synchronize or reopened. Pulls three values out of the payload, logs in as the app, then hands over to review_pull_request() and post_review().",i:"payload, http, settings",o:"Nothing: it posts a review as a side effect.",d:'action          = "opened"\nrepo            = "tirsha/reviewly-playground"\npr_number       = 1\ninstallation_id = 12345678',l:""},
  {t:"create_app_jwt()",fn:"create_app_jwt()",f:"src/reviewly/github/auth.py",what:"Signs a short note with your .pem key: “I am app 6185056”. Issued 60 s in the past to allow for clock drift.",i:"app_id, private_key, now (tests only)",o:"A JWT string, valid 9 minutes.",d:'{"iat": now - 60, "exp": now + 540, "iss": "6185056"}\n  ->  "eyJhbGciOiJSUzI1NiJ9.eyJpYXQiOj..."',l:""},
  {t:"get_installation_token()",fn:"get_installation_token()",f:"src/reviewly/github/auth.py",what:"Trades the JWT for an installation token that works only on repos where the app is installed, for one hour.",i:"http, app_jwt, installation_id",o:"The token string.",d:'POST /app/installations/12345678/access_tokens\n  ->  "ghs_16C7e42F292c6912E7710c8..."',l:'POST .../access_tokens "HTTP/1.1 201 Created"'},
- {t:"GitHubClient()",fn:"GitHubClient(http, token)",f:"src/reviewly/github/client.py",what:"Stores the header Authorization: Bearer <token> so every call it makes carries the key.",i:"http, token",o:"An object with list_pr_files() and post_comment().",d:'github = GitHubClient(http, "ghs_16C7...")',l:""},
- {t:"list_pr_files()",fn:"github.list_pr_files()",f:"src/reviewly/github/client.py",what:"Asks GitHub which files the PR changed, 100 per page, until a page comes back less than full. Each entry includes the diff (patch) Phase 2 will review.",i:"repo, pr_number",o:"A list of dicts, one per changed file.",d:'GET /repos/tirsha/reviewly-playground/pulls/1/files?per_page=100&page=1\n  ->  [{"filename": "README.md", "status": "modified", "patch": "..."}]',l:'GET .../pulls/1/files "HTTP/1.1 200 OK"'},
- {t:"hello_comment()",fn:"hello_comment()",f:"src/reviewly/handlers.py",what:"Builds the comment text only; it never talks to GitHub. “file” for 1, “files” otherwise.",i:"file_count (int)",o:"The comment text (str).",d:'hello_comment(1)  ->  "👋 Reviewly saw 1 changed file."\nhello_comment(3)  ->  "👋 Reviewly saw 3 changed files."',l:""},
- {t:"post_comment()",fn:"github.post_comment()",f:"src/reviewly/github/client.py",what:"Sends the text to the PR. Uses the issues API because, to GitHub, every PR is also an issue.",i:"repo, pr_number, body",o:"Nothing: the comment appears on the PR.",d:'POST /repos/tirsha/reviewly-playground/issues/1/comments\n{"body": "👋 Reviewly saw 1 changed file."}',l:'POST .../issues/1/comments "HTTP/1.1 201 Created"\nCommented on tirsha/reviewly-playground#1 (1 files)'}
+ {t:"GitHubClient()",fn:"GitHubClient(http, token)",f:"src/reviewly/github/client.py",what:"Stores the header Authorization: Bearer <token> so every call it makes carries the key.",i:"http, token",o:"An object with get_pull_request(), list_pr_files(), get_file(), post_comment() and create_review().",d:'github = GitHubClient(http, "ghs_16C7...")',l:""},
+ {t:"get_pull_request()",fn:"github.get_pull_request()",f:"src/reviewly/github/client.py",what:"Fetches the PR to read its head commit SHA, so every later step looks at the same version of the code even if someone pushes meanwhile.",i:"repo, pr_number",o:"The PR as a dict; Reviewly keeps pr[\"head\"][\"sha\"].",d:'GET /repos/tirsha/reviewly-playground/pulls/1\n  ->  head.sha = "4f9e2c1..."',l:'GET .../pulls/1 "HTTP/1.1 200 OK"'},
+ {t:"list_pr_files()",fn:"github.list_pr_files()",f:"src/reviewly/github/client.py",what:"Asks GitHub which files the PR changed, 100 per page, until a page comes back less than full. Each entry has the diff (patch) and a count of changed lines.",i:"repo, pr_number",o:"A list of dicts, one per changed file.",d:'[{"filename": "app/users.py", "status": "added", "changes": 6,\n  "patch": "@@ -0,0 +1,6 @@\\n+import sqlite3\\n+AWS_ACCESS_KEY_ID = ..."}]',l:'GET .../pulls/1/files "HTTP/1.1 200 OK"'},
+ {t:"over_budget()",fn:"over_budget()",f:"src/reviewly/review.py",what:"Protects your free LLM quota. If the PR has more than MAX_FILES files or MAX_DIFF_LINES changed lines, the review stops here and a polite comment asks for smaller PRs.",i:"files, settings",o:"None (go on), or the skip message.",d:'1 file <= 50, 6 lines <= 2000  ->  None',l:""},
+ {t:"parse_pr_files()",fn:"parse_pr_files()",f:"src/reviewly/diff.py",what:"Walks each patch with walk_patch(): a hunk header @@ -a,b +c,d @@ sets the new-file line number, + lines are added, - lines don't exist in the new file. Removed and binary files are skipped.",i:"files",o:"A FileDiff per file: path, patch, added_lines.",d:'FileDiff(path="app/users.py", added_lines={1, 2, 3, 4, 5, 6})',l:""},
+ {t:"_download()",fn:"_download()",f:"src/reviewly/review.py",what:"Downloads every changed file at the head commit, in parallel, into a temporary folder. A path that would escape the folder (../..) is skipped; a failed download is logged and skipped.",i:"github, repo, sha, diffs, root folder",o:"Nothing: files on disk.",d:'GET /repos/.../contents/app/users.py?ref=4f9e2c1  (raw)\n  ->  /tmp/reviewly-x1y2/app/users.py',l:""},
+ {t:"run_static_tools()",fn:"run_static_tools()",f:"src/reviewly/static_tools.py",what:"Runs each installed scanner on the folder (5-minute limit each) and turns its JSON into findings. A missing or broken scanner is skipped with a log line. Secrets are never copied into findings.",i:"root folder",o:"A list of Finding.",d:'gitleaks  app/users.py:2  critical  hardcoded-secret\nbandit    app/users.py:5  medium    hardcoded-sql-expressions\nbandit    app/users.py:3  low       hardcoded-password-string',l:"gitleaks found 1 issue(s)\nbandit found 2 issue(s)"},
+ {t:"security.review()",fn:"security.review()",f:"src/reviewly/agents/security.py",what:"Sends the LLM the numbered diff and the scanner findings. It keeps real hits, drops false alarms and adds misses. With LLM_PROVIDER=none, or if the LLM fails, the scanner findings are used as they are.",i:"diffs, tool_findings, llm (or None)",o:"A list of Finding.",d:'{"findings": [\n {"file": "app/users.py", "line_start": 5, "line_end": 5,\n  "severity": "critical", "category": "sql-injection",\n  "title": "SQL injection via f-string", "confidence": 0.95, ...},\n {"file": "app/users.py", "line_start": 2, ..., "category": "hardcoded-secret"}]}',l:""},
+ {t:"ask_for_findings()",fn:"ask_for_findings()",f:"src/reviewly/llm.py",what:"Calls the LLM, pulls the JSON out of its reply and checks each item against Finding. If anything is invalid it sends the errors back once and asks again; after that, invalid items are dropped. The openai client itself waits and retries on 429.",i:"llm, system prompt, user prompt, agent name",o:"Valid findings, or None if the reply was never JSON.",d:'attempt 1: findings[1]: severity must be critical|high|...\nattempt 2: all valid  ->  2 findings',l:""},
+ {t:"first_changed_line() + rank()",fn:"first_changed_line(), rank()",f:"src/reviewly/review.py, findings.py",what:"Sorts critical first, then most confident. Keeps a finding only if one of its lines was added by this PR, and uses that line for the comment: old code isn't the author's fault, and GitHub rejects comments outside the diff.",i:"findings, diffs",o:"Review(findings, comments)",d:'{"path": "app/users.py", "line": 5, "side": "RIGHT",\n "body": "🔴 **Critical · `sql-injection`: SQL injection via f-string** ..."}',l:""},
+ {t:"post_review()",fn:"post_review()",f:"src/reviewly/review.py",what:"Posts one GitHub review pinned to the head commit: format_summary() is the body and each finding is an inline comment. A skipped PR gets its polite message as a normal comment instead.",i:"github, repo, pr_number, review",o:"Nothing: the review appears on the PR.",d:'POST /repos/tirsha/reviewly-playground/pulls/1/reviews\n{"commit_id": "4f9e2c1...", "event": "COMMENT",\n "body": "🔒 **Reviewly security review: 2 findings (2 critical)** ...",\n "comments": [ ...2 inline comments... ]}',l:'POST .../pulls/1/reviews "HTTP/1.1 200 OK"\nReviewed tirsha/reviewly-playground#1: 2 finding(s)'}
 ];
 const rail=$('rail');
 rail.innerHTML=S.map(()=>'<li><button type="button"><b></b><span></span></button></li>').join('');
@@ -352,9 +401,8 @@ const L=[
  {n:"create_app_jwt()",an:"The ID card: “I am Reviewly, app 6185056”, signed so nobody can forge it.",need:"app_id + private_key",gives:"app_jwt, valid 9 minutes",no:"GitHub won't talk to you as the app."},
  {n:"get_installation_token()",an:"Reception swaps the ID card for a room key that opens only the rooms you were invited into, for 1 hour.",need:"app_jwt + installation_id",gives:"token (ghs_...)",no:"Repo calls answer 401. App not installed on that repo: 404 here."},
  {n:"GitHubClient(http, token)",an:"The room key in your pocket, so every door opens without handing it over.",need:"token",gives:"github, with the key on every call",no:"You'd pass the token to every call yourself."},
- {n:"github.list_pr_files()",an:"Walk into the room and read the list of changed files.",need:"github + repo + pr_number",gives:"files: one dict per file",no:"No count for the comment; in Phase 2, no diffs to review."},
- {n:"hello_comment()",an:"Write the note. It never talks to GitHub.",need:"len(files)",gives:"“👋 Reviewly saw 1 changed file.”",no:"Nothing to post."},
- {n:"github.post_comment()",an:"Send the note to the PR. This is the goal.",need:"github + repo + pr_number + the text",gives:"The comment on GitHub",no:"No comment appears.",goal:true}
+ {n:"review_pull_request()",an:"Walk into the room, read the changes, have the scanners and the LLM look at them, and write up what they found on the changed lines.",need:"github + repo + pr_number + settings (LLM, budget limits)",gives:"review: findings and inline comments, or a skip message",no:"Nothing to post. LLM down: scanner findings are used instead."},
+ {n:"post_review()",an:"Hand the write-up to the PR. This is the goal.",need:"github + repo + pr_number + review",gives:"A review with inline comments on GitHub",no:"No review appears.",goal:true}
 ];
 const bb=$('b-back'),bf=$('b-fwd');
 const card=x=>`<li class="link${x.goal?' goal':''}"><div><h4>${esc(x.n)}</h4><p class="an">${esc(x.an)}</p></div><dl><dt>Needs</dt><dd>${esc(x.need)}</dd><dt>Gives</dt><dd>${esc(x.gives)}</dd></dl><dl><dt>If this link is missing</dt><dd>${esc(x.no)}</dd></dl></li>`;
@@ -385,7 +433,14 @@ const G=[
  ["Agent","In Reviewly: Python code that sends an LLM one focused prompt and validates its JSON reply."],
  ["Multi-agent","Several agents with different jobs. In Reviewly they're coordinated by plain code, not an LLM."],
  ["Tool call","The LLM asks your code to run a function (e.g. run_tests) and reads the result. Used by the Fixer."],
- ["Finding","The shared JSON shape every agent returns: file, lines, severity, category, title, explanation, suggested fix."]
+ ["Finding","The shared JSON shape every agent returns: file, lines, severity, category, title, explanation, suggested fix, confidence."],
+ ["Patch / hunk","GitHub's diff for one file. Each hunk starts @@ -a,b +c,d @@; c is the first line number in the new file. + lines are added, - removed."],
+ ["Static analysis","Checking code by reading it, without running it. Cheap and repeatable, but noisy."],
+ ["Semgrep / Bandit / gitleaks","Scanners Reviewly runs first: pattern rules for many languages / Python security checks / secret detection."],
+ ["False positive","A finding that isn't a real problem. The LLM step exists mainly to drop these."],
+ ["Inline review comment","A comment attached to one line of a PR's diff. GitHub only accepts lines that are in the diff."],
+ ["OpenAI-compatible","An API that accepts the same requests as OpenAI's, so the openai Python client can talk to it by changing the base URL."],
+ ["Budget limits","MAX_FILES and MAX_DIFF_LINES: PRs bigger than this are skipped before any LLM call."]
 ];
 $('gl').innerHTML=G.map(([t,d])=>`<div><dt>${esc(t)}</dt><dd>${esc(d)}</dd></div>`).join('');
 }

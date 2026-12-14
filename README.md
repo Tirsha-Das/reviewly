@@ -154,8 +154,10 @@ python -m venv .venv && source .venv/bin/activate
 ```
 
 ```bash
-pip install -e ".[dev]"
+pip install -e ".[dev,tools]"
 ```
+
+Also install [gitleaks](https://github.com/gitleaks/gitleaks#installing) for secret scanning (optional).
 
 ### 2. Create the GitHub App
 
@@ -181,8 +183,10 @@ cp .env.example .env
 GITHUB_APP_ID=123456
 GITHUB_PRIVATE_KEY_PATH=./secrets/reviewly.pem
 GITHUB_WEBHOOK_SECRET=change-me
-LLM_PROVIDER=gemini
-LLM_API_KEY=your-key
+LLM_PROVIDER=gemini          # gemini | groq | ollama | claude | none
+LLM_API_KEY=your-key-here
+MAX_FILES=50
+MAX_DIFF_LINES=2000
 REDIS_URL=redis://localhost:6379
 DATABASE_URL=sqlite:///./reviewly.db
 MAX_COST_PER_PR_USD=0.50

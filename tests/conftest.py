@@ -29,6 +29,7 @@ def app_env(tmp_path, monkeypatch, rsa_keys):
     monkeypatch.setenv("GITHUB_APP_ID", "12345")
     monkeypatch.setenv("GITHUB_PRIVATE_KEY_PATH", str(key_file))
     monkeypatch.setenv("GITHUB_WEBHOOK_SECRET", "test-secret")
+    monkeypatch.setenv("LLM_PROVIDER", "none")
     get_settings.cache_clear()
     yield
     get_settings.cache_clear()
