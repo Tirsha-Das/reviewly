@@ -1,0 +1,7 @@
+{
+  "source": "Synthetic: change_email re-implements clean_email's validation with a vague name",
+  "fix_commit": "",
+  "bugs": [
+    {"file": "accounts/forms.py", "line_start": 21, "line_end": 26, "category": "duplication", "agent": "style"}
+  ]
+}

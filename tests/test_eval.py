@@ -91,7 +91,7 @@ def test_evaluate_end_to_end_without_llm(tmp_path, monkeypatch) -> None:
     make_case(tmp_path, "clean", "x = 1\n", "x = 1\npassword = 'hunter2'\n", [])
     make_case(tmp_path, "sql", "", "q = 1\n", [{**BUG.model_dump(), "line_start": 1}])
 
-    async def fake_find_issues(diffs, root, llm):
+    async def fake_find_issues(diffs, root, llm, config):
         assert (root / "app.py").exists()  # scans a copy of after/
         return [finding(1)] if "q = 1" in (root / "app.py").read_text() else []
 
@@ -110,3 +110,19 @@ def test_report_compares_saved_runs(tmp_path) -> None:
         (tmp_path / f"{name}.json").write_text(json.dumps(result))
     text = run_eval.write_report(tmp_path).read_text()
     assert "2026-01-01_a" in text and "2026-01-02_b" in text
+
+
+def test_one_agent_runs_alone_and_is_scored_on_its_own_bugs(tmp_path, monkeypatch) -> None:
+    perf_bug = {**BUG.model_dump(), "line_start": 1, "line_end": 1, "agent": "performance"}
+    make_case(tmp_path, "mixed", "", "q = 1\n", [{**BUG.model_dump(), "line_start": 1}, perf_bug])
+    seen = []
+
+    async def fake_find_issues(diffs, root, llm, config):
+        seen.append({a for a in run_eval.AGENTS if config.enabled(a)})
+        return []
+
+    monkeypatch.setattr(run_eval, "find_issues", fake_find_issues)
+    [case] = load_cases(tmp_path)
+    result = asyncio.run(run_eval.run_case(case, None, tmp_path, "performance"))
+    assert seen == [{"performance"}]
+    assert [b["agent"] for b in result["bugs"]] == ["performance"]
