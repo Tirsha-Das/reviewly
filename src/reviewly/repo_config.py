@@ -6,6 +6,7 @@ min_severity: medium # drop findings below this level
 ignore_paths:        # glob patterns; matching files are not reviewed
   - "docs/**"
 auto_fix: false      # never open fix PRs here, even if MAX_FIXES_PER_PR > 0
+auto_tests: false    # never open test PRs here, even if WRITE_TESTS=true
 rules:               # extra rules for the Style/Architecture agent
   - "Views never import from the db package directly."
 """
@@ -33,6 +34,7 @@ class RepoConfig(BaseModel):
     min_severity: Severity = "info"
     ignore_paths: list[str] = []
     auto_fix: bool = True
+    auto_tests: bool = True
     rules: list[str] = []
 
     def enabled(self, agent: str) -> bool:

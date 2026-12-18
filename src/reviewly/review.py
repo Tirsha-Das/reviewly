@@ -37,6 +37,9 @@ class Review:
     comments: list[dict] = field(default_factory=list)  # GitHub inline review comments
     agents: list[str] = field(default_factory=list)  # the agents the orchestrator ran
     auto_fix: bool = True  # False when the repo's .reviewly.yml turns fix PRs off
+    auto_tests: bool = True  # False when the repo's .reviewly.yml turns test PRs off
+    # Lines the PR added, per reviewed file; the test-coverage agent checks they are tested.
+    changed: dict[str, set[int]] = field(default_factory=dict)
     skipped_reason: str | None = None
 
 
@@ -150,7 +153,14 @@ async def review_pull_request(
 
     by_path = {d.path: d for d in diffs}
     agents = sorted(route(diffs, config).files)
-    review = Review(**pinned, findings=findings, agents=agents, auto_fix=config.auto_fix)
+    review = Review(
+        **pinned,
+        findings=findings,
+        agents=agents,
+        auto_fix=config.auto_fix,
+        auto_tests=config.auto_tests,
+        changed={d.path: d.added_lines for d in diffs},
+    )
     for finding in findings[: settings.max_inline_comments]:
         line = first_changed_line(finding, by_path)
         review.comments.append(

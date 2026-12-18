@@ -22,7 +22,7 @@ class LLMSettings(BaseSettings):
 
 
 class Settings(LLMSettings):
-    """Everything the app needs: LLM, GitHub App credentials, budget limits and Fixer limits."""
+    """Everything the app needs: LLM, GitHub App credentials, budgets, Fixer and test agent."""
 
     github_app_id: str
     github_private_key_path: Path
@@ -39,6 +39,10 @@ class Settings(LLMSettings):
     # It needs Docker on the machine running Reviewly and an LLM that supports tool calling.
     max_fixes_per_pr: int = 0
     sandbox_timeout_seconds: int = 300  # wall-clock limit for one test run in the sandbox
+
+    # Test-coverage agent: write tests for untested changed code and open them as a PR.
+    # Off by default; needs Docker and a tool-calling LLM, like the Fixer.
+    write_tests: bool = False
 
     def private_key(self) -> str:
         """The GitHub App private key (PEM text) read from github_private_key_path."""

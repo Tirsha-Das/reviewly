@@ -49,6 +49,34 @@ def format_failure(result: FixResult) -> str:
     )
 
 
+async def clone_head(review: Review, repo: str, token: str, dest: Path) -> bool:
+    """Clone the PR branch into dest. False if it moved past the reviewed commit.
+
+    A newer push gets its own review, so work on an older commit would be wasted.
+    """
+    # shortcut: github.com only; derive the host from GITHUB_API_URL for GitHub Enterprise.
+    url = f"https://github.com/{repo}.git"
+    sha = await asyncio.to_thread(git.clone, url, review.head_ref, dest, token)
+    if sha != review.head_sha:
+        log.info("%s moved on to %s; skipping", repo, sha)
+        return False
+    return True
+
+
+async def open_pr(
+    github: GitHubClient, repo: str, branch: str, base: str, title: str, body: str
+) -> None:
+    """Open a PR from branch into base. One already open for branch is fine: the push updated it."""
+    try:
+        url = await github.create_pull_request(repo, branch, base, title, body)
+        log.info("Opened PR %s", url)
+    except httpx.HTTPStatusError as exc:
+        # 422: a PR from this branch is already open, and the push before this updated it.
+        if exc.response.status_code != 422:
+            raise
+        log.info("PR from %s already open; branch updated", branch)
+
+
 async def fix_one(
     github: GitHubClient,
     token: str,
@@ -64,13 +92,9 @@ async def fix_one(
     Returns None without doing anything if the branch moved past the reviewed commit:
     the newer push gets its own review.
     """
-    # shortcut: github.com only; derive the host from GITHUB_API_URL for GitHub Enterprise.
-    url = f"https://github.com/{repo}.git"
     with tempfile.TemporaryDirectory(prefix="reviewly-fix-") as tmp:
         checkout = Path(tmp) / "repo"
-        sha = await asyncio.to_thread(git.clone, url, review.head_ref, checkout, token)
-        if sha != review.head_sha:
-            log.info("%s#%s moved on to %s; skipping the fix", repo, pr_number, sha)
+        if not await clone_head(review, repo, token, checkout):
             return None
         result = await fixer.fix(finding, checkout, llm, settings.sandbox_timeout_seconds)
         if not result.fixed:
@@ -79,14 +103,7 @@ async def fix_one(
         branch = f"reviewly/fix-{pr_number}-{finding.short_id}"
         title, body = format_fix_pr(result, pr_number)
         await asyncio.to_thread(git.commit_and_push, checkout, branch, f"fix: {title}", token)
-    try:
-        url = await github.create_pull_request(repo, branch, review.head_ref, title, body)
-        log.info("Opened fix PR %s", url)
-    except httpx.HTTPStatusError as exc:
-        # 422: a fix PR from this branch is already open, and the push above updated it.
-        if exc.response.status_code != 422:
-            raise
-        log.info("Fix PR for %s already open; branch updated", branch)
+    await open_pr(github, repo, branch, review.head_ref, title, body)
     return result
 
 
