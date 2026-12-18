@@ -16,8 +16,7 @@ import logging
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 
-from openai import BadRequestError, OpenAIError
-
+from reviewly.agents.tool_loop import function_tool, run_tools
 from reviewly.findings import Finding
 from reviewly.llm import LLM
 from reviewly.paths import inside
@@ -43,39 +42,20 @@ Call run_tests after your change. When the tests pass you are done. If they fail
 output, fix your change and run them again. If you can't fix the problem, reply with one
 sentence saying why, without calling a tool."""
 
+READ_FILE = function_tool(
+    "read_file", "Read a file of the repository.", {"path": "e.g. app/users.py"}
+)
+RUN_TESTS = function_tool(
+    "run_tests", "Run the repository's tests in the sandbox and get the result."
+)
 TOOLS = [
-    {
-        "type": "function",
-        "function": {
-            "name": "read_file",
-            "description": "Read a file of the repository.",
-            "parameters": {
-                "type": "object",
-                "properties": {"path": {"type": "string", "description": "e.g. app/users.py"}},
-                "required": ["path"],
-            },
-        },
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "write_file",
-            "description": "Replace a file's whole content. Test files can't be written.",
-            "parameters": {
-                "type": "object",
-                "properties": {"path": {"type": "string"}, "content": {"type": "string"}},
-                "required": ["path", "content"],
-            },
-        },
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "run_tests",
-            "description": "Run the repository's tests in the sandbox and get the result.",
-            "parameters": {"type": "object", "properties": {}},
-        },
-    },
+    READ_FILE,
+    function_tool(
+        "write_file",
+        "Replace a file's whole content. Test files can't be written.",
+        {"path": "e.g. app/users.py", "content": "the file's new content"},
+    ),
+    RUN_TESTS,
 ]
 
 
@@ -138,7 +118,7 @@ async def _run_tests(repo: Path, timeout: int) -> TestRun:
     return await asyncio.to_thread(run_tests, repo, timeout)
 
 
-def _read(repo: Path, args: dict) -> str:
+def read_tool(repo: Path, args: dict) -> str:
     """The read_file tool: a file's content, or an error the model can act on."""
     path = inside(repo, args["path"])
     if not path.is_file():
@@ -191,7 +171,7 @@ async def _call_tool(name: str, raw_args: str, repo: Path, result: FixResult, ti
     try:
         args = json.loads(raw_args or "{}")
         if name == "read_file":
-            return _read(repo, args)
+            return read_tool(repo, args)
         if name == "write_file":
             return _write(repo, args, result)
         if name == "run_tests":
@@ -227,32 +207,14 @@ async def fix(finding: Finding, repo: Path, llm: LLM, timeout: int) -> FixResult
         {"role": "system", "content": SYSTEM_PROMPT},
         {"role": "user", "content": first_message(finding, source)},
     ]
-    for turn in range(MAX_TURNS):
-        try:
-            reply = await llm.respond(messages, TOOLS)
-        except BadRequestError as exc:
-            # A model without tool support rejects the `tools` field on the first call.
-            if turn == 0:
-                result.reason = f"the model {llm.model} rejected tool calling: {exc.message}"
-            else:
-                result.reason = f"the LLM call failed: {exc.message}"
-            return result
-        except OpenAIError as exc:
-            result.reason = f"the LLM call failed: {exc}"
-            return result
-        # Keep every field (e.g. Gemini's thought signatures): providers need them sent back.
-        messages.append(reply.model_dump(exclude_none=True))
-        if not reply.tool_calls:
-            result.reason = f"the model gave up: {reply.content or 'no reason given'}"
-            return result
-        for call in reply.tool_calls:
-            if call.type != "function":
-                output = "Error: only function tools are available."
-            else:
-                fn = call.function
-                output = await _call_tool(fn.name, fn.arguments, repo, result, timeout)
-            messages.append({"role": "tool", "tool_call_id": call.id, "content": output})
-            if result.fixed or result.reason:
-                return result
-    result.reason = f"no verified fix after {MAX_TURNS} model turns"
+    reason = await run_tools(
+        llm,
+        messages,
+        TOOLS,
+        lambda name, args: _call_tool(name, args, repo, result, timeout),
+        lambda: result.fixed or bool(result.reason),
+        MAX_TURNS,
+    )
+    if not result.fixed and not result.reason:
+        result.reason = reason
     return result

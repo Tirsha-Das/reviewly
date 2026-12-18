@@ -241,13 +241,17 @@ One PR produces a single ranked report with findings from several agents and no 
 **Goal:** find untested changed code and write tests for it.
 
 ### Tasks
-- [ ] Run `pytest --cov` in the sandbox and get coverage for the **changed lines only**
-- [ ] For uncovered functions, the agent writes tests that follow the repo's existing test style
-- [ ] Verify inside the sandbox:
+- [x] Run `pytest --cov` in the sandbox and get coverage for the **changed lines only**
+  - Modules no test imports are missing from coverage's report; their statements count as untested
+- [x] For uncovered functions, the agent writes tests that follow the repo's existing test style
+  - It may only create new test files (not `conftest.py`), and reads an existing test first
+- [x] Verify inside the sandbox:
   - the new tests **pass** on the PR code
   - coverage of changed lines **went up**
   - (bonus) **mutation check**: break the code on purpose and the new test must fail. This proves the test actually tests something
-- [ ] Open the tests as a fix PR, just like the Fixer
+    - Done and required: one mutant per newly tested function (comparisons flipped, `+`/`-` swapped, `return None`), up to 3 per run
+- [x] Open the tests as a fix PR, just like the Fixer
+  - Branch `reviewly/tests-<pr>` into the PR's branch. Off by default: `WRITE_TESTS=true` turns it on, `auto_tests: false` in `.reviewly.yml` turns it off per repo
 
 ### You'll learn
 Coverage tools, what makes a good test, mutation testing.

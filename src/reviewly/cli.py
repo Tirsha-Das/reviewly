@@ -1,13 +1,14 @@
 """Command line: review a PR by hand.
 
 reviewly review octo/playground 7 --dry-run   # print findings, post nothing
-reviewly review octo/playground 7             # post the review and try fixes, like the webhook
+reviewly review octo/playground 7             # post, then try fixes and tests, like the webhook
 """
 
 import argparse
 import asyncio
 import logging
 
+from reviewly.add_tests import add_tests_for_pr
 from reviewly.config import get_settings
 from reviewly.fix import fix_pull_request
 from reviewly.github.auth import create_app_jwt, get_installation_token, get_repo_installation_id
@@ -26,7 +27,7 @@ def print_review(review: Review) -> None:
 
 
 async def run_review(repo: str, pr_number: int, dry_run: bool) -> Review:
-    """Review one PR as the GitHub App; unless dry_run is set, post it and run the Fixer."""
+    """Review one PR as the GitHub App; unless dry_run, post it, then run Fixer and tests."""
     settings = get_settings()
     async with make_http_client(settings.github_api_url) as http:
         app_jwt = create_app_jwt(settings.github_app_id, settings.private_key())
@@ -37,6 +38,7 @@ async def run_review(repo: str, pr_number: int, dry_run: bool) -> Review:
         if not dry_run:
             await post_review(github, repo, pr_number, review)
             await fix_pull_request(github, token, repo, pr_number, review, settings)
+            await add_tests_for_pr(github, token, repo, pr_number, review, settings)
     return review
 
 

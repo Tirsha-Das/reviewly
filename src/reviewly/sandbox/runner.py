@@ -12,6 +12,7 @@ Plain `docker` commands, no SDK: free, and the same on any machine with Docker i
 """
 
 import hashlib
+import json
 import os
 import re
 import shutil
@@ -19,7 +20,7 @@ import subprocess  # noqa: S404  # fixed argument lists, never a shell
 import tempfile
 import tomllib
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 # shortcut: Python repos only (pytest), add a row per language when multi-language support lands.
@@ -46,6 +47,10 @@ LIMITS = [
     "--env", "PYTHONPATH=/work/src:/work",  # import the repo without installing it
 ]  # fmt: skip
 
+# Coverage (Phase 6): pytest-cov writes a JSON report into the mounted copy; read after the run.
+COVERAGE_REPORT = ".reviewly-coverage.json"
+COVERAGE_ARGS = ["--cov=/work", f"--cov-report=json:/work/{COVERAGE_REPORT}"]
+
 FAILURE_LINE = re.compile(r"^(?:FAILED|ERROR) (\S+)", re.MULTILINE)
 
 
@@ -67,6 +72,9 @@ class TestRun:
     failed: list[str]
     output: str
     timed_out: bool = False
+    # Only for runs with coverage: repo-relative path -> line numbers that ran / didn't run.
+    executed: dict[str, set[int]] = field(default_factory=dict)
+    missing: dict[str, set[int]] = field(default_factory=dict)
 
     @property
     def passed(self) -> bool:
@@ -88,7 +96,7 @@ def requirements(repo: Path) -> list[str]:
     Lines that point at local paths or other files (`-e .`, `-r dev.txt`, `./pkg`) are skipped,
     because the build only sees this list, not the repo.
     """
-    reqs = ["pytest"]
+    reqs = ["pytest", "pytest-cov"]
     for name in REQUIREMENT_FILES:
         path = repo / name
         if path.is_file():
@@ -149,12 +157,17 @@ def build_image(repo: Path) -> str:
     return tag
 
 
-def docker_run_args(image: str, workdir: Path, name: str) -> list[str]:
-    """The `docker run` arguments: safety limits, the repo copy mounted at /work, then pytest."""
+def docker_run_args(
+    image: str, workdir: Path, name: str, pytest_args: list[str] | None = None
+) -> list[str]:
+    """The `docker run` arguments: safety limits, the repo copy mounted at /work, then pytest.
+
+    pytest_args are added after pytest's own flags, e.g. coverage flags or test file paths.
+    """
     return [
         "run", "--rm", "--name", name, *LIMITS,
         "--volume", f"{workdir}:/work", "--workdir", "/work",
-        image, *TEST_COMMAND,
+        image, *TEST_COMMAND, *(pytest_args or []),
     ]  # fmt: skip
 
 
@@ -175,21 +188,53 @@ def _copy_repo(repo: Path, dest: Path) -> None:
                 os.chmod(path, 0o666)  # noqa: S103
 
 
-def run_tests(repo: Path, timeout: int) -> TestRun:
+def read_coverage(report: Path) -> tuple[dict[str, set[int]], dict[str, set[int]]]:
+    """(executed, missing) line numbers per repo-relative file from a coverage JSON report.
+
+    The report was written by code the PR runs, so it is untrusted: a link is never followed
+    (it could point at a host file), and a malformed report counts as no coverage at all.
+    """
+    executed: dict[str, set[int]] = {}
+    missing: dict[str, set[int]] = {}
+    if report.is_symlink() or not report.is_file():
+        return executed, missing
+    try:
+        files = json.loads(report.read_text())["files"]
+        for path, data in files.items():
+            rel = path.removeprefix("/work/")
+            executed[rel] = {int(n) for n in data["executed_lines"]}
+            missing[rel] = {int(n) for n in data["missing_lines"]}
+    except (ValueError, KeyError, TypeError, AttributeError):  # JSONDecodeError is a ValueError
+        return {}, {}
+    return executed, missing
+
+
+def run_tests(
+    repo: Path, timeout: int, coverage: bool = False, paths: list[str] | None = None
+) -> TestRun:
     """Run the repo's tests in the sandbox and return the result. Blocking: call it in a thread.
+
+    Args:
+        repo: the checkout to test; it is copied, so the run never changes it.
+        timeout: wall-clock limit in seconds.
+        coverage: also measure line coverage (fills TestRun.executed and TestRun.missing).
+        paths: run only these test files, e.g. ["tests/test_new.py"]; default all tests.
 
     Raises SandboxError if Docker is missing or the dependency image can't be built.
     """
     image = build_image(repo)
+    pytest_args = (COVERAGE_ARGS if coverage else []) + (paths or [])
     with tempfile.TemporaryDirectory(prefix="reviewly-run-") as tmp:
         workdir = Path(tmp) / "repo"
         _copy_repo(repo, workdir)
         name = f"reviewly-{uuid.uuid4().hex[:12]}"
         try:
-            proc = _docker(docker_run_args(image, workdir, name), timeout=timeout)
+            proc = _docker(docker_run_args(image, workdir, name, pytest_args), timeout=timeout)
         except subprocess.TimeoutExpired:
             # Killing the docker CLI leaves the container running; kill it by name.
             _docker(["kill", name], timeout=30)
             return TestRun(exit_code=-1, failed=[], output="", timed_out=True)
+        executed, missing = read_coverage(workdir / COVERAGE_REPORT) if coverage else ({}, {})
     output = (proc.stdout + proc.stderr)[-OUTPUT_LIMIT:]
-    return TestRun(proc.returncode, FAILURE_LINE.findall(proc.stdout), output)
+    failed = FAILURE_LINE.findall(proc.stdout)
+    return TestRun(proc.returncode, failed, output, executed=executed, missing=missing)
