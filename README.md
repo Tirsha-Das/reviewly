@@ -30,12 +30,10 @@ flowchart TD
 
     O -->|route by changed files| S[Security agent]
     O --> P[Performance agent]
-    O --> T[Test-coverage agent]
     O --> A[Style / Architecture agent]
 
     S --> M[Merge, dedupe and rank findings]
     P --> M
-    T --> M
     A --> M
 
     M -->|inline comments + summary| GH
@@ -43,6 +41,9 @@ flowchart TD
     F <-->|apply patch, run tests| SB[[Docker sandbox<br/>no network, CPU/mem/time limits]]
     F -->|tests pass| FPR[Open fix PR]
     F -->|tests fail after 3 tries| NC[Comment: no verified fix]
+    M -->|changed lines| T[Test-coverage agent]
+    T <-->|write tests, run with coverage + mutants| SB
+    T -->|pass, coverage up, mutants caught| TPR[Open test PR]
 ```
 
 ### The agents
@@ -52,7 +53,7 @@ flowchart TD
 | **Orchestrator** | Reads the diff, picks which reviewers to run, runs them in parallel, merges, deduplicates and ranks findings | GitHub API, agent dispatch |
 | **Security** | OWASP Top 10 issues (injection, XSS, broken auth, unsafe deserialization), hardcoded secrets | Semgrep, Bandit, gitleaks, file reader |
 | **Performance** | N+1 queries, expensive loops, blocking I/O in async code, missing caching | File and caller reader |
-| **Test-coverage** | Finds untested changed lines and **writes the missing tests** | `pytest --cov`, sandbox |
+| **Test-coverage** | Finds untested changed lines and **writes the missing tests**, proven to pass, raise coverage and catch a deliberately broken copy of the code | `pytest --cov`, sandbox, `read_file`, `write_file` (new test files only), `run_tests` |
 | **Style / Architecture** | Naming, duplication, oversized functions, layering violations, repo-specific rules | Ruff, repo config |
 | **Fixer** | Turns a finding into a patch, tests it in the sandbox, retries on failure, opens a fix PR | `read_file`, `write_file`, `run_tests` |
 
@@ -107,9 +108,10 @@ reviewly/
 │   │   ├── orchestrator.py
 │   │   ├── security.py
 │   │   ├── performance.py
-│   │   ├── test_coverage.py
+│   │   ├── tester.py     # Test-coverage agent
 │   │   ├── style.py
-│   │   └── fixer.py
+│   │   ├── fixer.py
+│   │   └── tool_loop.py  # Tool-call loop shared by the Fixer and the test agent
 │   ├── llm/              # LLM client, prompts, structured-output helpers, cost tracking
 │   ├── tools/            # Wrappers for Semgrep, Bandit, gitleaks, Ruff
 │   ├── sandbox/          # Docker runner with resource limits
@@ -189,6 +191,7 @@ MAX_FILES=50
 MAX_DIFF_LINES=2000
 MAX_INLINE_COMMENTS=10       # inline comments on the top N findings; the summary lists all
 MAX_FIXES_PER_PR=1           # Fixer: fix the top finding per PR (0 = off; needs Docker)
+WRITE_TESTS=true             # Test-coverage agent: open a PR with tests for untested code (needs Docker)
 REDIS_URL=redis://localhost:6379
 DATABASE_URL=sqlite:///./reviewly.db
 MAX_COST_PER_PR_USD=0.50
@@ -208,7 +211,7 @@ Or run a review locally without posting anything:
 reviewly review <owner>/<repo> <pr_number> --dry-run
 ```
 
-Without `--dry-run` the review is posted and, if `MAX_FIXES_PER_PR` is above 0, the Fixer runs too.
+Without `--dry-run` the review is posted and, if `MAX_FIXES_PER_PR` is above 0, the Fixer runs too. With `WRITE_TESTS=true` the test-coverage agent runs after it.
 
 ### The Fixer
 
@@ -220,6 +223,15 @@ With `MAX_FIXES_PER_PR=1` (and Docker running), Reviewly tries to fix the top fi
 4. Reviewly pushes `reviewly/fix-<pr>-<finding-id>` and opens a PR **into the PR's branch**, with the test results in the body. Otherwise it comments why there's no fix.
 
 The sandbox installs the repo's dependencies when it builds the image, then runs the tests with no network, 1 CPU, 1 GB memory, 256 processes, a time limit, a non-root user and a read-only filesystem. Python repos with `pytest` only, for now.
+
+### The test-coverage agent
+
+With `WRITE_TESTS=true` (and Docker running), Reviewly writes tests for the PR's untested code:
+
+1. Clone the PR branch and run its tests with coverage in the sandbox. Note which **changed lines** no test runs, and the functions they're in.
+2. The LLM reads an existing test to copy its style, then creates **new** test files with tool calls. Code and existing tests are off-limits.
+3. The tests ship only if they pass, raise the coverage of the changed lines, and **fail on a mutant**: each newly tested function broken on purpose (comparisons flipped, `+`/`-` swapped, `return None`). Max 3 test runs.
+4. Reviewly pushes `reviewly/tests-<pr>` and opens a PR **into the PR's branch** with coverage before and after. Otherwise it comments why not.
 
 ---
 
@@ -235,6 +247,7 @@ ignore_paths:               # glob patterns; matching files are not reviewed
   - "docs/**"
   - "vendor/*"
 auto_fix: false             # never open fix PRs here, even if MAX_FIXES_PER_PR > 0
+auto_tests: false           # never open test PRs here, even if WRITE_TESTS=true
 rules:                      # extra rules for the Style/Architecture agent
   - "Views never import from the db package directly."
 ```
@@ -294,8 +307,8 @@ See [ROADMAP.md](ROADMAP.md) for the full phase-by-phase plan.
 - [x] Phase 2 — Security agent
 - [x] Phase 3 — Evaluation harness
 - [x] Phase 4 — Docker sandbox + Fixer
-- [ ] Phase 5 — More reviewers + Orchestrator
-- [ ] Phase 6 — Test-coverage agent
+- [x] Phase 5 — More reviewers + Orchestrator
+- [x] Phase 6 — Test-coverage agent
 - [ ] Phase 7 — Production hardening
 - [ ] Phase 8 — Polish and showcase
 
