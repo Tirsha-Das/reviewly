@@ -6,6 +6,8 @@ readme = "README.md"
 requires-python = ">=3.12"
 license = { text = "MIT" }
 dependencies = [
+    "arq>=0.26",
+    "asyncpg>=0.29",
     "fastapi>=0.115",
     "httpx>=0.27",
     "openai>=2.0",
@@ -13,6 +15,7 @@ dependencies = [
     "pydantic-settings>=2.4",
     "pyjwt[crypto]>=2.9",
     "pyyaml>=6.0",
+    "sqlalchemy[asyncio]>=2.0",
     "uvicorn[standard]>=0.30",
 ]
 
@@ -26,6 +29,8 @@ tools = [
     "semgrep>=1.100",
 ]
 dev = [
+    "aiosqlite>=0.20",  # the tests run the database code on SQLite
+    "fakeredis>=2.26",  # the tests run the queue code on an in-memory Redis
     "pytest>=8",
     "python-dotenv>=1.0",  # eval/run_eval.py reads per-provider keys from .env
     "ruff>=0.6",
