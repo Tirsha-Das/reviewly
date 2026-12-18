@@ -16,12 +16,19 @@ def test_requirements_merge_files_and_pyproject(tmp_path) -> None:
         '[project]\ndependencies = ["requests", "click"]\n'
         '[project.optional-dependencies]\ntest = ["hypothesis"]\ndocs = ["sphinx"]\n'
     )
-    assert requirements(tmp_path) == ["pytest", "flask==3.0", "requests", "click", "hypothesis"]
+    assert requirements(tmp_path) == [
+        "pytest",
+        "pytest-cov",
+        "flask==3.0",
+        "requests",
+        "click",
+        "hypothesis",
+    ]
 
 
 def test_requirements_survive_a_broken_pyproject(tmp_path) -> None:
     (tmp_path / "pyproject.toml").write_text("not = [toml")
-    assert requirements(tmp_path) == ["pytest"]
+    assert requirements(tmp_path) == ["pytest", "pytest-cov"]
 
 
 def test_run_args_carry_every_safety_limit(tmp_path) -> None:
