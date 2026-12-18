@@ -169,10 +169,32 @@ async def review_pull_request(
     return review
 
 
-async def post_review(github: GitHubClient, repo: str, pr_number: int, review: Review) -> None:
-    """Post the skip message as a comment, or the review with its inline comments."""
+def check_run_result(review: Review) -> tuple[str, str]:
+    """(conclusion, title) of the PR's Checks entry, e.g. ("neutral", "Reviewly review — 3 issues").
+
+    Findings give "neutral", not "failure": Reviewly informs, the team decides what blocks a merge.
+    """
     if review.skipped_reason:
-        await github.post_comment(repo, pr_number, review.skipped_reason)
-        return
-    summary = format_summary(review.findings, review.agents, len(review.comments))
-    await github.create_review(repo, pr_number, review.head_sha, summary, review.comments)
+        return "skipped", "Reviewly skipped this PR: it is over the size limit"
+    n = len(review.findings)
+    if not n:
+        return "success", "Reviewly review — no issues"
+    return "neutral", f"Reviewly review — {n} issue{'s' if n != 1 else ''}"
+
+
+async def post_review(github: GitHubClient, repo: str, pr_number: int, review: Review) -> None:
+    """Post the skip message as a comment, or the review with its inline comments, then the
+    check run. A 403 on the check run (the app lacks the Checks permission) is only logged."""
+    if review.skipped_reason:
+        summary = review.skipped_reason
+        await github.post_comment(repo, pr_number, summary)
+    else:
+        summary = format_summary(review.findings, review.agents, len(review.comments))
+        await github.create_review(repo, pr_number, review.head_sha, summary, review.comments)
+    conclusion, title = check_run_result(review)
+    try:
+        await github.create_check_run(repo, review.head_sha, conclusion, title, summary)
+    except httpx.HTTPStatusError as exc:
+        if exc.response.status_code != 403:
+            raise
+        log.warning("No check run: give the GitHub App the Checks: Read & write permission")

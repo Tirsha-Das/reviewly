@@ -86,7 +86,7 @@ Plain code (not LLMs) handles the webhooks, diff parsing, sandbox execution, Git
 | Static analysis | Semgrep, Bandit, gitleaks, Ruff |
 | Sandbox | Docker (Docker SDK for Python) |
 | Queue | Redis + `arq` |
-| Database | SQLite (dev) / PostgreSQL (prod) |
+| Database | PostgreSQL (SQLAlchemy Core; SQLite in tests) |
 | Testing | pytest, pytest-cov |
 | CI | GitHub Actions |
 | Deployment | Docker Compose |
@@ -192,18 +192,26 @@ MAX_DIFF_LINES=2000
 MAX_INLINE_COMMENTS=10       # inline comments on the top N findings; the summary lists all
 MAX_FIXES_PER_PR=1           # Fixer: fix the top finding per PR (0 = off; needs Docker)
 WRITE_TESTS=true             # Test-coverage agent: open a PR with tests for untested code (needs Docker)
-REDIS_URL=redis://localhost:6379
-DATABASE_URL=sqlite:///./reviewly.db
-MAX_COST_PER_PR_USD=0.50
+MAX_TOKENS_PER_PR=200000     # LLM tokens one PR may use across all agents (0 = no limit)
+MAX_REVIEWS_PER_HOUR=60      # queued reviews per repo per hour; more get HTTP 429
+# Docker Compose only
+SMEE_URL=https://smee.io/your-channel
+POSTGRES_PASSWORD=pick-a-password
 ```
+
+Put the app's private key at `secrets/reviewly.pem` (or point `GITHUB_PRIVATE_KEY_FILE` at it).
 
 > ⚠️ Never commit `.env` or `.pem` files. Both are in `.gitignore`.
 
 ### 4. Run
 
 ```bash
-docker compose up
+docker compose up -d --build
 ```
+
+This starts five containers: `api` (receives webhooks, queues a job in Redis, replies 202), `worker` (does the reviews, up to 10 PRs at once), `redis`, `postgres` and `smee` (relays GitHub's webhooks to the api). Follow the worker with `docker compose logs -f worker`: every line is JSON, with a trace per LLM call (agent, tokens, latency, cost). Each commit is reviewed once and saved in Postgres; a newer push cancels the older review. The PR's Checks tab shows "Reviewly review — N issues".
+
+Without Docker Compose, run Redis and Postgres yourself, then `uvicorn reviewly.app:app --port 8000` and `arq reviewly.worker.WorkerSettings` in two terminals.
 
 Or run a review locally without posting anything:
 
@@ -292,7 +300,8 @@ The scanners catch none of these real bugs: they are logic flaws (a regex `match
 - **Sandboxed execution:** PR code and fixes run in Docker with no network, CPU/memory/PID limits, a time limit, a non-root user and a read-only root filesystem.
 - **Verified webhooks:** every request is checked with HMAC-SHA256 against the webhook secret.
 - **Least privilege:** the GitHub App asks only for the permissions it needs.
-- **Cost limits:** a per-PR token and cost budget; very large diffs are skipped with a comment.
+- **Cost limits:** a per-PR token budget and a per-repo hourly review limit; very large diffs are skipped with a comment.
+- **No secrets in logs:** GitHub tokens, auth headers, private keys and configured secrets are redacted from every log line.
 - **Changed lines only:** reviewers comment only on code the PR changed.
 - **Fixes never auto-merge:** fix PRs always need a human to approve them.
 
@@ -309,7 +318,7 @@ See [ROADMAP.md](ROADMAP.md) for the full phase-by-phase plan.
 - [x] Phase 4 — Docker sandbox + Fixer
 - [x] Phase 5 — More reviewers + Orchestrator
 - [x] Phase 6 — Test-coverage agent
-- [ ] Phase 7 — Production hardening
+- [x] Phase 7 — Production hardening
 - [ ] Phase 8 — Polish and showcase
 
 ---

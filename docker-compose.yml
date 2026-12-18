@@ -1,0 +1,76 @@
+# Reviewly on your own machine: api + worker + Redis + Postgres + a smee.io relay.
+#   docker compose up -d --build        then open a PR on a repo where the app is installed
+#   docker compose logs -f worker       one JSON line per event
+# Settings come from .env (copy .env.example). Moving to a VM later: same file.
+
+x-reviewly: &reviewly
+  build: .
+  env_file: .env
+  environment: &reviewly-env
+    REDIS_URL: redis://redis:6379
+    DATABASE_URL: postgresql+asyncpg://reviewly:${POSTGRES_PASSWORD:-reviewly}@postgres:5432/reviewly
+    GITHUB_PRIVATE_KEY_PATH: /run/secrets/github_app_key
+  extra_hosts:
+    - "host.docker.internal:host-gateway"  # reach Ollama on this machine, on Linux too
+  restart: unless-stopped
+
+services:
+  api:
+    <<: *reviewly
+    ports:
+      - "127.0.0.1:8000:8000"  # only this machine; webhooks arrive through smee
+    depends_on:
+      redis: { condition: service_healthy }
+
+  worker:
+    <<: *reviewly
+    command: arq reviewly.worker.WorkerSettings
+    # Root, because the Docker socket below is root-equivalent anyway: it lets the worker start
+    # the sandbox containers that run PR tests. Only the worker gets it, and the private key.
+    user: root
+    environment:
+      <<: *reviewly-env
+      # Sandbox containers are started by the host's Docker, which resolves --volume paths on
+      # the host. Work files live in /tmp/reviewly, mounted at the same path on both sides.
+      TMPDIR: /tmp/reviewly
+    secrets: [github_app_key]
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - /tmp/reviewly:/tmp/reviewly
+    depends_on:
+      redis: { condition: service_healthy }
+      postgres: { condition: service_healthy }
+
+  redis:
+    image: redis:7-alpine
+    volumes: [redis-data:/data]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+    restart: unless-stopped
+
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: reviewly
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-reviewly}
+      POSTGRES_DB: reviewly
+    volumes: [postgres-data:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "reviewly"]
+      interval: 5s
+    restart: unless-stopped
+
+  smee:
+    image: node:22-alpine
+    command: npx --yes smee-client --url ${SMEE_URL:?set SMEE_URL in .env} --target http://api:8000/webhook
+    depends_on: [api]
+    restart: unless-stopped
+
+secrets:
+  github_app_key:
+    file: ${GITHUB_PRIVATE_KEY_FILE:-./secrets/reviewly.pem}
+
+volumes:
+  redis-data:
+  postgres-data:

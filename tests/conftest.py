@@ -1,3 +1,5 @@
+import asyncio
+
 import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
@@ -33,3 +35,22 @@ def app_env(tmp_path, monkeypatch, rsa_keys):
     get_settings.cache_clear()
     yield
     get_settings.cache_clear()
+
+
+@pytest.fixture
+def redis():
+    """An in-memory Redis (fakeredis) with arq's queue methods, standing in for the real one."""
+    from arq.connections import ArqRedis
+    from fakeredis import FakeAsyncRedis
+
+    return ArqRedis(connection_pool=FakeAsyncRedis().connection_pool)
+
+
+@pytest.fixture
+def engine(tmp_path):
+    """A fresh SQLite database with Reviewly's tables, standing in for Postgres."""
+    from reviewly import db
+
+    engine = asyncio.run(db.connect(f"sqlite+aiosqlite:///{tmp_path / 'reviewly.db'}"))
+    yield engine
+    asyncio.run(engine.dispose())

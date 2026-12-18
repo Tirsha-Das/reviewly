@@ -423,6 +423,7 @@ async def add_tests(
         lambda name, args: _call_tool(name, args, repo, changed, result, timeout),
         lambda: result.added or bool(result.reason),
         MAX_TURNS,
+        "tester",
     )
     if not result.added and not result.reason:
         result.reason = reason

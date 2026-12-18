@@ -92,3 +92,24 @@ class GitHubClient:
         )
         response.raise_for_status()
         return response.json()["html_url"]
+
+    async def create_check_run(
+        self, repo: str, head_sha: str, conclusion: str, title: str, summary: str
+    ) -> None:
+        """A finished check run named "Reviewly" on the commit, shown in the PR's Checks tab.
+
+        conclusion is one of GitHub's values, e.g. success, neutral or skipped.
+        """
+        response = await self._http.post(
+            f"/repos/{repo}/check-runs",
+            json={
+                "name": "Reviewly",
+                "head_sha": head_sha,
+                "status": "completed",
+                "conclusion": conclusion,
+                # GitHub rejects a summary over 65535 characters.
+                "output": {"title": title, "summary": summary[:65_000]},
+            },
+            headers=self._auth,
+        )
+        response.raise_for_status()
