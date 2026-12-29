@@ -539,7 +539,7 @@ arq reviewly.worker.WorkerSettings</code></pre>
 <tr><td>Scanners only (<code>none</code>), Bandit + gitleaks</td><td>0.00</td><td>0/4</td><td>0/5</td><td>4 of the 5 findings were Bandit's <code>assert</code> check on test code in the clean case</td></tr>
 <tr><td>Same, Bandit <code>assert</code> check skipped</td><td>0.00</td><td>0/4</td><td>0/1</td><td>The first change backed by numbers: false alarms 5 → 1, no bug lost</td></tr>
 <tr><td>Phase 5, scanners only, per agent</td><td>security 0.00, performance n/a, style n/a, all 0.00</td><td>0/4, 0/2, 0/1, 0/7</td><td>0/1, 0/0, 0/0, 0/1</td><td>Without an LLM only the scanners run, so Performance and Style find nothing. Their numbers need an LLM</td></tr>
-<tr><td>Phase 8, scanners only, all agents, full dataset</td><td>0.00</td><td>0/7</td><td>0/1</td><td>Same result with gitleaks 8.28 installed: the baseline an LLM run has to beat</td></tr>
+<tr><td>Phase 8, scanners only, all agents, full dataset</td><td>0.00</td><td>0/7</td><td>0/1</td><td>Same result with Semgrep, Bandit and gitleaks all running: the baseline an LLM run has to beat</td></tr>
 <tr><td>With an LLM</td><td colspan="4">Run <code>python eval/run_eval.py --agent all --provider gemini</code> (and each <code>--agent</code>) with your key; the rows land in <code>report.md</code></td></tr>
 </tbody></table></div>
 <p>Why the scanners catch nothing: these are logic flaws (<code>match</code> instead of <code>fullmatch</code>, <code>commonprefix</code> instead of <code>commonpath</code>), not known-bad patterns like an f-string in SQL. That gap is the LLM step's job, and now it can be measured.</p>

@@ -32,8 +32,8 @@ can't switch off its own review.
 
 ## What didn't
 
-**Scanners alone found none of the bugs.** The dataset holds 7 labeled bugs. Bandit and gitleaks
-caught 0 of 7. The real security bugs are logic flaws, such as `match()` where `fullmatch()` was
+**Scanners alone found none of the bugs.** The dataset holds 7 labeled bugs. Semgrep, Bandit
+and gitleaks together caught 0 of 7. The real security bugs are logic flaws, such as `match()` where `fullmatch()` was
 needed, not known-bad patterns. This is why there is an LLM step, and it is a useful baseline.
 
 **A security tool failed silently.** The Docker image pinned a gitleaks version without the `dir`
@@ -51,10 +51,10 @@ and style cases are also synthetic. The numbers show a trend, not a verdict.
 |---|---|---|
 | Phase 3: scanners only, first run (4 bugs) | 0/4 | 0/5 |
 | Phase 3: Bandit's `assert` check off | 0/4 | 0/1 |
-| Phase 8: scanners only, full dataset (7 bugs) | 0/7 | 0/1 |
+| Phase 8: all three scanners, full dataset (7 bugs) | 0/7 | 0/1 |
 | With an LLM | not measured yet | not measured yet |
 
-The committed runs used Bandit and gitleaks when installed, without Semgrep. Every run is saved in
+Semgrep ran only in the last scanner run; the earlier ones used the others. Every run is saved in
 [`eval/results/`](../eval/results/report.md) with the commit that produced it. The LLM row needs a
 run with an API key:
 

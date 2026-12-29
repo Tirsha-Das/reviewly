@@ -290,7 +290,7 @@ Every run is saved to `eval/results/<date>_<git-sha>.json`, and `eval/results/re
 
 | Run | Bugs caught (recall) | True / all findings (precision) | Time / PR |
 |---|---|---|---|
-| Scanners only (Bandit + gitleaks), no LLM | 0/7 (0.00) | 0/1 (0.00) | 0.3 s |
+| Scanners only (Semgrep + Bandit + gitleaks), no LLM | 0/7 (0.00) | 0/1 (0.00) | 2.9 s |
 | With an LLM | not measured yet | not measured yet | – |
 
 The scanners catch none of these bugs: the security ones are logic flaws (a regex `match` that should be `fullmatch`, `commonprefix` instead of `commonpath`), not known-bad patterns. That gap is what the LLM step is for. To fill in the LLM row, run `python eval/run_eval.py --agent all --provider gemini` with your key. All runs: [`eval/results/report.md`](eval/results/report.md).
