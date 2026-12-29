@@ -14,6 +14,7 @@ from sqlalchemy import (
     ForeignKey,
     Integer,
     MetaData,
+    RowMapping,
     String,
     Table,
     Text,
@@ -81,6 +82,19 @@ class Attempt:
     target: str
     succeeded: bool
     reason: str = ""
+
+
+@dataclass
+class Stats:
+    """Totals over every saved review, plus the latest reviews, for the dashboard."""
+
+    prs: int  # distinct pull requests; one PR can have several reviewed commits
+    tokens: int
+    cost_usd: float
+    by_category: dict[str, int]
+    by_severity: dict[str, int]
+    attempts: dict[str, tuple[int, int]]  # kind ("fix" or "tests") -> (succeeded, tried)
+    recent: list[RowMapping]
 
 
 async def connect(url: str) -> AsyncEngine:
@@ -151,3 +165,42 @@ async def save_review(
                 [{"review_id": review_id, **vars(a)} for a in attempts],
             )
     return review_id
+
+
+async def load_stats(engine: AsyncEngine, recent: int = 50) -> Stats:
+    """Read the dashboard's numbers; recent is how many of the latest reviews to list."""
+    tokens = reviews.c.prompt_tokens + reviews.c.completion_tokens
+    found = select(func.count()).where(findings.c.review_id == reviews.c.id).scalar_subquery()
+    # An oversized PR was never reviewed, so it doesn't count towards the per-PR averages.
+    prs = (
+        select(reviews.c.repo, reviews.c.pr_number)
+        .where(reviews.c.skipped_reason.is_(None))
+        .distinct()
+        .subquery()
+    )
+    a = fix_attempts.c
+    async with engine.connect() as conn:
+
+        async def counts(column: Column) -> dict[str, int]:
+            """How many findings have each value of one column."""
+            query = select(column, func.count()).group_by(column)
+            return {value: n for value, n in await conn.execute(query)}
+
+        totals = (await conn.execute(select(func.sum(tokens), func.sum(reviews.c.cost_usd)))).one()
+        tried = await conn.execute(
+            select(a.kind, func.count().filter(a.succeeded), func.count()).group_by(a.kind)
+        )
+        latest = await conn.execute(
+            select(reviews, tokens.label("tokens"), found.label("findings"))
+            .order_by(reviews.c.id.desc())
+            .limit(recent)
+        )
+        return Stats(
+            prs=(await conn.execute(select(func.count()).select_from(prs))).scalar_one(),
+            tokens=totals[0] or 0,
+            cost_usd=totals[1] or 0.0,
+            by_category=await counts(findings.c.category),
+            by_severity=await counts(findings.c.severity),
+            attempts={kind: (ok, n) for kind, ok, n in tried},
+            recent=list(latest.mappings()),
+        )
