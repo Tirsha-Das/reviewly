@@ -290,10 +290,14 @@ The deployed app reviews PRs on a repo with no laptop involved, and a burst of 1
 
 ### Tasks
 - [ ] Final eval run on the full dataset; put the **real numbers** in the README
-- [ ] Simple dashboard (Streamlit or a static HTML report): recent reviews, findings by type, fix success rate, cost per PR
-- [ ] Architecture diagram and a 2–3 minute demo video: open PR → review → fix PR with green tests
-- [ ] Blog post / write-up: what worked, what didn't, the precision/recall journey
-- [ ] Write clean issues for "future work" so the repo looks alive
+  - Scanners-only run done and in the README. Left: a run with an LLM key, `python eval/run_eval.py --agent all --provider gemini`
+- [x] Simple dashboard (Streamlit or a static HTML report): recent reviews, findings by type, fix success rate, cost per PR
+  - `reviewly dashboard > dashboard.html`: static HTML from the database, no extra service
+- [x] Architecture diagram (README)
+- [ ] A 2–3 minute demo video: open PR → review → fix PR with green tests
+  - Script and sample code ready in `docs/demo-script.md`. Left: record it
+- [x] Blog post / write-up: what worked, what didn't, the precision/recall journey (`docs/write-up.md`)
+- [x] Write clean issues for "future work" so the repo looks alive
 
 ### Done when
 A recruiter can understand the project in 60 seconds from the README and see it working in the video.

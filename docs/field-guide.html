@@ -106,7 +106,7 @@ footer{color:var(--soft);font-size:14px}
 
 <header class="band" style="padding-bottom:24px"><div class="wrap">
 <h1>Reviewly field guide</h1>
-<p class="lead">Reviewly is a GitHub App that will review pull requests with specialist AI agents and open fixes that pass the tests. Today, at the end of Phase 7, three reviewer agents look at each pull request at once: <b>Security</b> (static scanners find candidates, an LLM of your choice confirms them and adds what they missed), <b>Performance</b> and <b>Style/Architecture</b>. An Orchestrator picks which agents see which files, merges their findings, removes duplicates and ranks them, and Reviewly posts one report with inline comments on the exact lines the PR added. Each repo can tune this with a <code>.reviewly.yml</code>. When you switch it on, the Fixer agent then tries to fix the top findings: it edits the code through tool calls, proves the change with the repo's own tests in a locked-down Docker sandbox, and opens a fix PR only when they pass. Since Phase 6, a <b>Test-coverage agent</b> can also measure which of the PR's changed lines no test runs, have the LLM write tests for those functions, and open them as a PR once the sandbox proves they pass, raise coverage and fail on a deliberately broken copy of the code. An eval harness measures how good the review is, on real labeled security bugs. Since Phase 7 it runs like a real service: the webhook only queues a job in <b>Redis</b>, a <b>worker</b> does the review, each commit is reviewed once, every PR has a token budget, every review is saved in <b>Postgres</b>, logs are JSON lines with a trace per LLM call, the PR's Checks tab shows the result, and one <code>docker compose up</code> starts it all.</p>
+<p class="lead">Reviewly is a GitHub App that will review pull requests with specialist AI agents and open fixes that pass the tests. Today, in Phase 8, three reviewer agents look at each pull request at once: <b>Security</b> (static scanners find candidates, an LLM of your choice confirms them and adds what they missed), <b>Performance</b> and <b>Style/Architecture</b>. An Orchestrator picks which agents see which files, merges their findings, removes duplicates and ranks them, and Reviewly posts one report with inline comments on the exact lines the PR added. Each repo can tune this with a <code>.reviewly.yml</code>. When you switch it on, the Fixer agent then tries to fix the top findings: it edits the code through tool calls, proves the change with the repo's own tests in a locked-down Docker sandbox, and opens a fix PR only when they pass. Since Phase 6, a <b>Test-coverage agent</b> can also measure which of the PR's changed lines no test runs, have the LLM write tests for those functions, and open them as a PR once the sandbox proves they pass, raise coverage and fail on a deliberately broken copy of the code. An eval harness measures how good the review is, on real labeled security bugs. Since Phase 7 it runs like a real service: the webhook only queues a job in <b>Redis</b>, a <b>worker</b> does the review, each commit is reviewed once, every PR has a token budget, every review is saved in <b>Postgres</b>, logs are JSON lines with a trace per LLM call, the PR's Checks tab shows the result, and one <code>docker compose up</code> starts it all. Phase 8 adds a <b>dashboard</b> page built from that database, a write-up and a demo script; the demo video and an eval run with an LLM are still to do.</p>
 <div class="phases" aria-label="Roadmap progress">
 <div class="done"><b>0</b>Foundations</div><div class="done"><b>1</b>Hello GitHub App</div><div class="done"><b>2</b>Security agent</div><div class="done"><b>3</b>Eval harness</div><div class="done"><b>4</b>Sandbox + Fixer</div><div class="done"><b>5</b>Reviewers + Orchestrator</div><div class="done"><b>6</b>Test-coverage agent</div><div class="done"><b>7</b>Production</div><div><b>8</b>Showcase</div>
 </div>
@@ -134,7 +134,7 @@ footer{color:var(--soft);font-size:14px}
   <div class="arr" aria-hidden="true">→</div>
   <div class="box"><b>Test agent (optional)</b><small>Coverage of changed lines → LLM writes new test files → pass + coverage up + mutant caught → test PR, or a comment.</small></div>
   <div class="arr" aria-hidden="true">→</div>
-  <div class="box"><b>Postgres</b><small>Saves the review, its findings, fix and test attempts, tokens, cost and time.</small></div>
+  <div class="box"><b>Postgres</b><small>Saves the review, its findings, fix and test attempts, tokens, cost and time. <code>reviewly dashboard</code> turns it into one HTML page.</small></div>
 </div>
 <p style="margin:16px 0 0">Five containers from <code>docker-compose.yml</code> on your machine: <code>api</code>, <code>worker</code>, <code>redis</code>, <code>postgres</code> and <code>smee</code>, plus the LLM you pick in <code>.env</code> (Gemini, Groq, Ollama, Claude, or <code>none</code> for scanners only). The worker starts sandbox containers through the host's Docker when the Fixer or the test agent is on. Secrets come from <code>.env</code> and the private key file; nothing paid is needed.</p>
 </div></div>
@@ -166,7 +166,7 @@ footer{color:var(--soft);font-size:14px}
   <div class="box"><b>Fixer agent</b><small>Tool-call loop: <code>read_file</code>, <code>write_file</code>, <code>run_tests</code>; up to 3 test runs</small><span class="tag">built</span></div>
   <div class="box"><b>Docker sandbox</b><small>No network, CPU, memory, PID and time limits. Fix PR opens only if tests pass</small><span class="tag">built</span></div>
 </div>
-<p>Alongside: an <b>eval harness</b> that scores every agent on labelled real bugs (built in Phase 3; each new agent joins it), <b>Postgres</b> for reviews and token use, budgets, JSON logs, check runs and CI (built in Phase 7), and a dashboard (Phase 8). Every agent returns the same <code>Finding</code> JSON: file, lines, severity, category, title, explanation, suggested fix.</p>
+<p>Alongside: an <b>eval harness</b> that scores every agent on labelled real bugs (built in Phase 3; each new agent joins it), <b>Postgres</b> for reviews and token use, budgets, JSON logs, check runs and CI (built in Phase 7), and a dashboard page (built in Phase 8). Every agent returns the same <code>Finding</code> JSON: file, lines, severity, category, title, explanation, suggested fix.</p>
 </div></section>
 
 <section class="band" id="modules"><div class="wrap">
@@ -176,7 +176,8 @@ footer{color:var(--soft);font-size:14px}
 <tr><td><code>src/reviewly/api/routes/webhook.py</code></td><td>The door GitHub knocks on. Checks the signature, keeps only opened, synchronize and reopened PR events, rejects a malformed payload (400) or a repo over its hourly limit (429), queues a job, replies 202.</td><td><code>webhook()</code>, <code>pr_fields()</code></td></tr>
 <tr><td><code>src/reviewly/queue.py</code></td><td>Puts jobs on the Redis queue. The job id is the PR's commit, so the same commit is queued once; a newer commit on the PR adds the older job to arq's abort list. Also the per-repo hourly counter.</td><td><code>enqueue_review()</code>, <code>over_rate_limit()</code>, <code>job_id()</code></td></tr>
 <tr><td><code>src/reviewly/worker.py</code></td><td>The worker process (<code>arq reviewly.worker.WorkerSettings</code>): takes jobs off Redis and runs <code>handle_pull_request()</code>, up to 10 at once. Opens one GitHub http client and the database at start.</td><td><code>WorkerSettings</code>, <code>review_pr()</code>, <code>startup()</code>, <code>shutdown()</code></td></tr>
-<tr><td><code>src/reviewly/db.py</code></td><td>The database: tables <code>reviews</code> (one per reviewed commit, with tokens, cost and time; unique on repo + PR + SHA), <code>findings</code> and <code>fix_attempts</code>. Postgres in production, SQLite in the tests.</td><td><code>connect()</code>, <code>already_reviewed()</code>, <code>save_review()</code>, <code>Attempt</code></td></tr>
+<tr><td><code>src/reviewly/db.py</code></td><td>The database: tables <code>reviews</code> (one per reviewed commit, with tokens, cost and time; unique on repo + PR + SHA), <code>findings</code> and <code>fix_attempts</code>. Postgres in production, SQLite in the tests.</td><td><code>connect()</code>, <code>already_reviewed()</code>, <code>save_review()</code>, <code>load_stats()</code>, <code>Attempt</code>, <code>Stats</code></td></tr>
+<tr><td><code>src/reviewly/dashboard.py</code></td><td>Turns the database totals into one static HTML page: headline numbers, findings by type and severity, latest reviews. Every name is escaped, since LLMs and PR authors write them.</td><td><code>render()</code>, <code>tile()</code>, <code>success_tile()</code>, <code>bars()</code>, <code>review_row()</code></td></tr>
 <tr><td><code>src/reviewly/logs.py</code></td><td>Structured logs: every line is a JSON object, <code>extra=</code> fields become keys, and GitHub tokens, auth headers, private keys and the configured secrets are replaced by <code>[redacted]</code>.</td><td><code>setup_logging()</code>, <code>JsonFormatter</code></td></tr>
 <tr><td><code>src/reviewly/api/routes/health.py</code></td><td>Liveness check.</td><td><code>health()</code></td></tr>
 <tr><td><code>src/reviewly/api/signature.py</code></td><td>Proves a webhook came from GitHub (HMAC-SHA256).</td><td><code>sign()</code>, <code>is_valid_signature()</code></td></tr>
@@ -200,7 +201,7 @@ footer{color:var(--soft);font-size:14px}
 <tr><td><code>src/reviewly/llm.py</code></td><td>One OpenAI-compatible client for every provider. Retries 429s, checks replies against <code>Finding</code>, retries once, drops what is still invalid. <code>LLM</code> adds up the tokens it uses, for the eval's cost column. <code>LLM.respond()</code> also offers tools and returns tool calls, for the Fixer. Every call logs a trace line (agent, model, tokens, latency, cost) and counts toward the PR's <code>Usage</code>; once <code>MAX_TOKENS_PER_PR</code> is spent it raises <code>BudgetExceeded</code> instead of calling.</td><td><code>PROVIDERS</code>, <code>resolve_provider()</code>, <code>make_llm()</code>, <code>LLM</code> (<code>respond()</code>, <code>complete()</code>), <code>Usage</code>, <code>pr_usage</code>, <code>BudgetExceeded</code>, <code>ask_for_findings()</code>, <code>parse_findings()</code>, <code>extract_json()</code></td></tr>
 <tr><td><code>src/reviewly/diff.py</code></td><td>Reads GitHub's patches: which new-file line numbers the PR added, and a numbered diff for the LLM.</td><td><code>parse_pr_files()</code>, <code>walk_patch()</code>, <code>numbered_patch()</code>, <code>FileDiff</code></td></tr>
 <tr><td><code>src/reviewly/findings.py</code></td><td>The shared <code>Finding</code> schema every agent returns, and severity ranking (severity first, then confidence). <code>short_id</code> names a finding in fix branch names.</td><td><code>Finding</code>, <code>Finding.short_id</code>, <code>rank()</code></td></tr>
-<tr><td><code>src/reviewly/cli.py</code></td><td>The <code>reviewly</code> command: review a PR by hand, with <code>--dry-run</code> to print instead of post. Without <code>--dry-run</code> it also runs the Fixer and the test agent, like the webhook.</td><td><code>main()</code>, <code>run_review()</code>, <code>print_review()</code></td></tr>
+<tr><td><code>src/reviewly/cli.py</code></td><td>The <code>reviewly</code> command: <code>review</code> reviews a PR by hand, with <code>--dry-run</code> to print instead of post; without it the Fixer and the test agent also run, like the webhook. <code>dashboard</code> prints the dashboard page.</td><td><code>main()</code>, <code>build_dashboard()</code>, <code>run_review()</code>, <code>print_review()</code></td></tr>
 <tr><td><code>src/reviewly/github/auth.py</code></td><td>Logs in as the app: JWT, then installation token. The CLI also looks up which installation covers a repo.</td><td><code>create_app_jwt()</code>, <code>get_installation_token()</code>, <code>get_repo_installation_id()</code></td></tr>
 <tr><td><code>src/reviewly/github/client.py</code></td><td>The GitHub REST calls Reviewly needs: PR details, changed files, file contents, comments, reviews, check runs and opening fix PRs.</td><td><code>make_http_client()</code>, <code>GitHubClient</code></td></tr>
 <tr><td><code>src/reviewly/config.py</code></td><td>Reads settings and secrets from <code>.env</code>. <code>LLMSettings</code> holds the LLM part alone, so scripts don't need GitHub settings; <code>QueueSettings</code> holds <code>REDIS_URL</code> alone, so the worker can find Redis before anything else loads.</td><td><code>LLMSettings</code>, <code>QueueSettings</code>, <code>Settings</code> (<code>secret_values()</code>), <code>get_settings()</code></td></tr>
@@ -210,7 +211,8 @@ footer{color:var(--soft);font-size:14px}
 <tr><td><code>eval/results/</code></td><td>One JSON per eval run, named <code>&lt;date&gt;_&lt;git-sha&gt;.json</code>, and <code>report.md</code> comparing them all.</td><td></td></tr>
 <tr><td><code>Dockerfile</code>, <code>docker-compose.yml</code></td><td>The deployment: one image (Python, git, the docker CLI, gitleaks, Reviewly with its scanners) used by the <code>api</code> and <code>worker</code> services, plus <code>redis</code>, <code>postgres</code> and <code>smee</code>.</td><td></td></tr>
 <tr><td><code>.github/workflows/ci.yml</code></td><td>GitHub Actions on every push and PR: <code>ruff check</code>, <code>ruff format --check</code>, <code>pytest</code>, and an eval smoke run with <code>--provider none</code>.</td><td></td></tr>
-<tr><td><code>tests/</code></td><td>126 pytest tests with fake GitHub, fake LLMs, fake Docker, an in-memory Redis (fakeredis), SQLite for the database and fake keys. No real network calls; two tests use real Docker when it is running.</td><td><code>conftest.py</code> fixtures</td></tr>
+<tr><td><code>tests/</code></td><td>132 pytest tests with fake GitHub, fake LLMs, fake Docker, an in-memory Redis (fakeredis), SQLite for the database and fake keys. No real network calls; two tests use real Docker when it is running.</td><td><code>conftest.py</code> fixtures</td></tr>
+<tr><td><code>docs/write-up.md</code>, <code>docs/demo-script.md</code></td><td>What worked and what didn't, with the measured numbers; and the shot list and sample code for the demo video.</td><td></td></tr>
 <tr><td><code>docs/phase1-setup.md</code></td><td>Step-by-step GitHub App setup and troubleshooting.</td><td></td></tr>
 </tbody></table></div>
 </div></section>
@@ -358,6 +360,7 @@ rules:               # extra rules the Style agent checks
 docker compose ps                       # all five "running" (redis, postgres "healthy")
 docker compose logs -f worker           # JSON lines: jobs, LLM traces, "Reviewed PR"
 docker compose exec postgres psql -U reviewly -c "select repo, pr_number, head_sha, prompt_tokens + completion_tokens as tokens, cost_usd from reviews order by id desc limit 5"
+docker compose exec -T worker reviewly dashboard > dashboard.html   # then open it in a browser
 docker compose down                     # stop; the data volumes stay</code></pre>
 <p>Open a PR: the review appears, the Checks tab shows “Reviewly review — N issues”, and a row lands in <code>reviews</code>. Push again and only the newest commit is reviewed.</p>
 <h3>By hand, for development</h3>
@@ -382,6 +385,9 @@ reviewly review tirsha/reviewly-playground 1 --dry-run
 # Fixer: start Docker Desktop, set MAX_FIXES_PER_PR=1 in .env, then post + fix
 docker run --rm python:3.12-slim python -c "print(1+1)"   # Docker works?
 reviewly review tirsha/reviewly-playground 1
+
+# dashboard page from the database in DATABASE_URL
+reviewly dashboard > dashboard.html
 
 # measure the agents on the labeled dataset (provider from .env, or compare several)
 python eval/run_eval.py                      # all agents together
@@ -533,6 +539,7 @@ arq reviewly.worker.WorkerSettings</code></pre>
 <tr><td>Scanners only (<code>none</code>), Bandit + gitleaks</td><td>0.00</td><td>0/4</td><td>0/5</td><td>4 of the 5 findings were Bandit's <code>assert</code> check on test code in the clean case</td></tr>
 <tr><td>Same, Bandit <code>assert</code> check skipped</td><td>0.00</td><td>0/4</td><td>0/1</td><td>The first change backed by numbers: false alarms 5 → 1, no bug lost</td></tr>
 <tr><td>Phase 5, scanners only, per agent</td><td>security 0.00, performance n/a, style n/a, all 0.00</td><td>0/4, 0/2, 0/1, 0/7</td><td>0/1, 0/0, 0/0, 0/1</td><td>Without an LLM only the scanners run, so Performance and Style find nothing. Their numbers need an LLM</td></tr>
+<tr><td>Phase 8, scanners only, all agents, full dataset</td><td>0.00</td><td>0/7</td><td>0/1</td><td>Same result with gitleaks 8.28 installed: the baseline an LLM run has to beat</td></tr>
 <tr><td>With an LLM</td><td colspan="4">Run <code>python eval/run_eval.py --agent all --provider gemini</code> (and each <code>--agent</code>) with your key; the rows land in <code>report.md</code></td></tr>
 </tbody></table></div>
 <p>Why the scanners catch nothing: these are logic flaws (<code>match</code> instead of <code>fullmatch</code>, <code>commonprefix</code> instead of <code>commonpath</code>), not known-bad patterns like an f-string in SQL. That gap is the LLM step's job, and now it can be measured.</p>
@@ -544,7 +551,7 @@ arq reviewly.worker.WorkerSettings</code></pre>
 <div class="scroll"><table class="kv stack"><thead><tr><th>Piece</th><th>How it works</th><th>Where</th></tr></thead><tbody>
 <tr><td>Job queue</td><td>The api never reviews. It puts a job in Redis and replies 202 in milliseconds. The arq worker runs up to 10 jobs at once; more wait in Redis. A job may run up to an hour (fixes and tests in the sandbox are slow).</td><td><code>queue.py</code>, <code>worker.py</code></td></tr>
 <tr><td>Idempotency</td><td>Three layers. The job id is the commit, so Redis refuses a second job for it while one is queued, running or finished within the hour. The database has a unique row per repo + PR + commit, and the worker checks it first, so a redelivery days later does nothing. A new push adds the older job to arq's abort list: it is dropped before it starts, or cancelled while running; if it already reached GitHub, it sees the PR moved on and posts nothing.</td><td><code>queue.enqueue_review()</code>, <code>db.already_reviewed()</code>, <code>handlers.py</code></td></tr>
-<tr><td>Database</td><td>Postgres keeps every review: tokens, LLM calls, cost, duration, skip reason; its findings; and every fix and test attempt with its reason. Tables are created at start. Phase 8's dashboard reads them.</td><td><code>db.py</code></td></tr>
+<tr><td>Database</td><td>Postgres keeps every review: tokens, LLM calls, cost, duration, skip reason; its findings; and every fix and test attempt with its reason. Tables are created at start. <code>reviewly dashboard</code> reads them.</td><td><code>db.py</code></td></tr>
 <tr><td>Token budget</td><td>On top of the file and line limits from Phase 2. Each job gets one <code>Usage</code> in a context variable, so every LLM client in that job (reviewers, Fixer, test agent) adds to it and jobs side by side never share one. Past <code>MAX_TOKENS_PER_PR</code> the next call raises <code>BudgetExceeded</code>, an <code>OpenAIError</code>, so each agent's existing “LLM call failed” path handles it.</td><td><code>llm.py</code></td></tr>
 <tr><td>Observability</td><td>Every log line is JSON. Each LLM call logs one trace line: agent, model, prompt size, prompt and completion tokens, latency and cost. The prompt's text is not logged: it is the PR's code, which may hold secrets. The end of each job logs the PR's totals.</td><td><code>logs.py</code>, <code>LLM.respond()</code></td></tr>
 <tr><td>Check run</td><td>A “Reviewly” entry in the PR's Checks tab: success with no findings, neutral with findings (“Reviewly review — 3 issues”), skipped for an oversized PR.</td><td><code>review.check_run_result()</code></td></tr>
@@ -558,7 +565,7 @@ arq reviewly.worker.WorkerSettings</code></pre>
 
 <section class="band" id="tests"><div class="wrap">
 <h2>Tests</h2>
-<p>126 tests. Redis is faked with fakeredis and Postgres replaced by SQLite (same SQLAlchemy code). GitHub is faked with <code>httpx.MockTransport</code>, the LLM with small <code>FakeLLM</code> classes (the Fixer's one replays tool calls), the docker CLI with <code>FakeDocker</code>, keys are generated per run in <code>tests/conftest.py</code>, and no test calls a real LLM. One test runs real Bandit and two run the real Docker sandbox when they are available, and are skipped otherwise.</p>
+<p>132 tests. Redis is faked with fakeredis and Postgres replaced by SQLite (same SQLAlchemy code). GitHub is faked with <code>httpx.MockTransport</code>, the LLM with small <code>FakeLLM</code> classes (the Fixer's one replays tool calls), the docker CLI with <code>FakeDocker</code>, keys are generated per run in <code>tests/conftest.py</code>, and no test calls a real LLM. One test runs real Bandit and two run the real Docker sandbox when they are available, and are skipped otherwise.</p>
 <div class="scroll"><table class="kv stack"><thead><tr><th>File</th><th>Tests</th><th>Proves</th></tr></thead><tbody>
 <tr><td><code>test_signature.py</code></td><td>5</td><td>Right signature passes; missing, wrong secret, tampered body and old <code>sha1=</code> format fail</td></tr>
 <tr><td><code>test_webhook.py</code></td><td>10</td><td>Health works; unsigned or badly signed requests get 401; ping gets pong; other events and closed PRs ignored; a malformed payload gets 400; a PR event is queued with the commit as job id; the same commit is queued once; a new push puts the old job on the abort list; the webhook over the limit gets 429</td></tr>
@@ -577,7 +584,8 @@ arq reviewly.worker.WorkerSettings</code></pre>
 <tr><td><code>test_llm.py</code></td><td>12</td><td>Provider table and overrides; <code>none</code> means no LLM; unknown provider rejected; code fences stripped; agent name set by us; retry once with the errors; invalid items dropped; <code>None</code> when never JSON; tokens and cost add up per PR and the budget stops the next call; no budget outside a job</td></tr>
 <tr><td><code>test_eval.py</code></td><td>9</td><td>Tolerance and file matching; two findings on one bug count once for recall; precision, recall, tokens and time per PR, and the confidence threshold; precision is n/a with no findings; a fake PR marks only the changed lines as added; every shipped label is on an added line and there is a clean case; a whole run end to end without an LLM; one agent runs alone and is scored only on its own bugs; the report lists every saved run</td></tr>
 <tr><td><code>test_security_agent.py</code></td><td>4</td><td>No LLM returns scanner findings; the LLM sees numbered lines and scanner hits; LLM errors fall back to scanner findings; ranking puts critical first</td></tr>
-<tr><td><code>test_static_tools.py</code></td><td>4</td><td>Each parser maps fields; Bandit passwords and gitleaks secrets never appear; real Bandit flags the roadmap's SQL line</td></tr>
+<tr><td><code>test_dashboard.py</code></td><td>5</td><td>Totals add up: two commits of one PR count once and a skipped PR doesn't count; the page shows them; an empty database still gives a page; names are escaped; the command prints the page</td></tr>
+<tr><td><code>test_static_tools.py</code></td><td>5</td><td>Each parser maps fields; empty gitleaks output is a failure, not a clean scan; Bandit passwords and gitleaks secrets never appear; real Bandit flags the roadmap's SQL line</td></tr>
 <tr><td><code>test_diff.py</code></td><td>3</td><td>Added lines use new-file numbers across hunks; ranges group; removed and binary files skipped</td></tr>
 <tr><td><code>test_auth.py</code></td><td>1</td><td>JWT is signed with the key and lives at most 10 minutes</td></tr>
 <tr><td><code>test_hello_llm.py</code></td><td>3</td><td>Provider defaults, env overrides, unknown provider exits</td></tr>
@@ -615,10 +623,10 @@ arq reviewly.worker.WorkerSettings</code></pre>
 <tr><td>Simple mutants</td><td>One mutant per function, from five kinds of change. A test can still miss a bug no mutant imitates, and a function with none of those operators gets no mutation check</td><td>A real mutation tool (e.g. mutmut) if the eval shows weak tests getting through</td></tr>
 <tr><td>Coverage report written by PR code</td><td>The coverage JSON comes from the sandbox, so a malicious PR could fake it. It can only fake its own tests' quality, and a human still reviews the test PR</td><td>Accepted: nothing outside the sandbox trusts it</td></tr>
 <tr><td>Module-level lines aren't targeted</td><td>Changed lines outside any function count in the coverage numbers but aren't sent to the model as targets</td><td>Add a target per module if real PRs need it</td></tr>
-<tr><td>Test agent not in the eval</td><td>The eval scores findings, not tests, so how often the agent succeeds isn't measured</td><td>Test success rate, Phase 8 dashboard</td></tr>
+<tr><td>Test agent not in the eval</td><td>The eval scores findings, not tests, so how often the agent succeeds isn't measured</td><td>The dashboard shows the success rate on real PRs; an eval for it is future work</td></tr>
 <tr><td>github.com only for fix branches</td><td>The clone URL is <code>https://github.com/&lt;repo&gt;.git</code>; GitHub Enterprise would need the host from <code>GITHUB_API_URL</code></td><td>Derive the host when someone needs Enterprise</td></tr>
 <tr><td>No fix PRs for forks</td><td>The app can't push to someone else's fork, so fork PRs get a comment instead</td><td>Suggested-change comments instead of a PR</td></tr>
-<tr><td>Fixer not in the eval yet</td><td>The eval scores findings, not fixes, so the fix success rate isn't measured</td><td>Fix success rate, Phase 8 dashboard</td></tr>
+<tr><td>Fixer not in the eval yet</td><td>The eval scores findings, not fixes, so the fix success rate isn't measured</td><td>The dashboard shows the success rate on real PRs; an eval for it is future work</td></tr>
 <tr><td>New token for every event</td><td>One extra API call per PR event; fine at personal scale</td><td>Cache tokens if load grows</td></tr>
 </tbody></table></div>
 </div></section>
@@ -640,7 +648,7 @@ arq reviewly.worker.WorkerSettings</code></pre>
 <p>Every change that alters behaviour, structure, setup or finishes a roadmap phase updates this guide in the same pull request (rule in <code>CLAUDE.md</code>). Check, in order: the phase strip, both architecture diagrams, the modules table, the step-through, config, tests, known limits and the glossary.</p>
 </div></section>
 
-<footer class="band"><div class="wrap">Reviewly field guide · reflects the code at the end of Phase 7.</div></footer>
+<footer class="band"><div class="wrap">Reviewly field guide · reflects the code in Phase 8.</div></footer>
 
 <script>
 {
@@ -729,6 +737,7 @@ const G=[
  ["Postgres","A relational database. Reviewly stores reviews, findings, fix attempts and token use in it."],
  ["SQLAlchemy","The Python library that talks to the database. Its Core layer builds plain SQL that works on Postgres and on the SQLite the tests use."],
  ["Token budget","MAX_TOKENS_PER_PR: the most LLM tokens one PR may use across all agents. Past it, LLM calls are refused and agents fall back."],
+ ["Dashboard","reviewly dashboard: one static HTML page of totals and recent reviews, made from the database when you run the command. It is a snapshot, not a live server."],
  ["Structured log","A log line that is data (here a JSON object), not just text, so it can be searched and filtered by field."],
  ["Trace","One log line per LLM call: which agent, which model, how many tokens, how long, what it cost."],
  ["Check run","An entry in a PR's Checks tab, made through GitHub's Checks API, with a conclusion (success, neutral, skipped…) and a title."],
