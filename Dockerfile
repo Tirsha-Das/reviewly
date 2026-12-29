@@ -6,7 +6,7 @@ FROM python:3.12-slim
 RUN apt-get update && apt-get install -y --no-install-recommends git \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=docker:27-cli /usr/local/bin/docker /usr/local/bin/docker
-COPY --from=zricethezav/gitleaks:v8.18.4 /usr/bin/gitleaks /usr/local/bin/gitleaks
+COPY --from=zricethezav/gitleaks:v8.28.0 /usr/bin/gitleaks /usr/local/bin/gitleaks
 
 WORKDIR /app
 COPY pyproject.toml README.md ./

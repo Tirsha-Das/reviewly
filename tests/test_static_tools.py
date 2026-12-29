@@ -68,6 +68,13 @@ def test_gitleaks_never_copies_the_secret() -> None:
     assert "AKIAREALKEY" not in finding.model_dump_json()
 
 
+def test_gitleaks_that_printed_nothing_is_a_failure() -> None:
+    """gitleaks before 8.19 has no `dir` command and prints nothing; that must not look clean."""
+    with pytest.raises(ValueError):  # run_static_tools() logs it as a warning
+        parse_gitleaks("")
+    assert parse_gitleaks("[]\n") == []
+
+
 @pytest.mark.skipif(not shutil.which("bandit"), reason="bandit not installed")
 def test_bandit_flags_sql_injection_for_real(tmp_path: Path, monkeypatch) -> None:
     from reviewly import static_tools
