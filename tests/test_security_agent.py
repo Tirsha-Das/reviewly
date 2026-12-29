@@ -27,7 +27,7 @@ class FakeLLM:
         self.reply = reply
         self.prompt = ""
 
-    async def complete(self, messages: list[dict]) -> str:
+    async def complete(self, messages: list[dict], agent: str = "") -> str:
         self.prompt = messages[-1]["content"]
         if isinstance(self.reply, Exception):
             raise self.reply

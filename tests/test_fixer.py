@@ -47,7 +47,7 @@ class FakeLLM:
         self.replies = list(replies)
         self.calls: list[list[dict]] = []
 
-    async def respond(self, messages: list[dict], tools=None) -> ChatCompletionMessage:
+    async def respond(self, messages: list[dict], tools=None, agent="") -> ChatCompletionMessage:
         self.calls.append(list(messages))
         reply = self.replies.pop(0)
         if isinstance(reply, Exception):

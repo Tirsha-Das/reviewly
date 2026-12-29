@@ -214,6 +214,7 @@ async def fix(finding: Finding, repo: Path, llm: LLM, timeout: int) -> FixResult
         lambda name, args: _call_tool(name, args, repo, result, timeout),
         lambda: result.fixed or bool(result.reason),
         MAX_TURNS,
+        "fixer",
     )
     if not result.fixed and not result.reason:
         result.reason = reason

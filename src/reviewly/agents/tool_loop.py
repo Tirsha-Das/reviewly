@@ -27,6 +27,7 @@ async def run_tools(
     call_tool: Callable[[str, str], Awaitable[str]],
     done: Callable[[], bool],
     max_turns: int,
+    agent: str,
 ) -> str:
     """Let the model call tools until done() is true, it stops calling tools, or max_turns.
 
@@ -34,12 +35,13 @@ async def run_tools(
         messages: the conversation so far; replies and tool outputs are appended to it.
         call_tool: runs one tool, given its name and raw JSON arguments, and returns its output.
         done: checked after every tool call; the agent's own rules decide when it is finished.
+        agent: the agent's name, for the trace of each LLM call.
 
     Returns "" when done() became true, otherwise the reason the loop stopped.
     """
     for turn in range(max_turns):
         try:
-            reply = await llm.respond(messages, tools)
+            reply = await llm.respond(messages, tools, agent)
         except BadRequestError as exc:
             # A model without tool support rejects the `tools` field on the first call.
             if turn == 0:

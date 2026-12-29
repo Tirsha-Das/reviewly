@@ -266,15 +266,15 @@ A PR adding an untested function gets a follow-up PR with passing tests that rai
 **Goal:** make it reliable enough that someone else could install it.
 
 ### Tasks
-- [ ] **Job queue**: the webhook replies `202` right away and pushes a job to Redis. A worker (`arq` or `RQ`) does the review
-- [ ] **Idempotency**: the same commit SHA is never reviewed twice; a new push cancels the old job
-- [ ] **Database** (Postgres): store reviews, findings, fix attempts, token usage
-- [ ] **Budgets**: add max tokens per PR on top of the Phase 2 file/diff limits
-- [ ] **Observability**: structured logs, a trace per agent call (prompt, tokens, latency, cost)
-- [ ] **GitHub Check Run**: show "Reviewly review — 3 issues" in the PR checks tab
-- [ ] **Security of the app itself**: secrets in env/secret manager, minimum permissions, rate limiting, never log secrets
-- [ ] **Deploy**: Docker Compose (api + worker + redis + postgres), all self-hosted on your own machine with smee.io relaying webhooks. Free. Moving to a VM later is the same Compose file
-- [ ] CI with GitHub Actions: lint + tests + a small eval smoke test on every push
+- [x] **Job queue**: the webhook replies `202` right away and pushes a job to Redis. A worker (`arq` or `RQ`) does the review
+- [x] **Idempotency**: the same commit SHA is never reviewed twice; a new push cancels the old job
+- [x] **Database** (Postgres): store reviews, findings, fix attempts, token usage
+- [x] **Budgets**: add max tokens per PR on top of the Phase 2 file/diff limits
+- [x] **Observability**: structured logs, a trace per agent call (prompt, tokens, latency, cost)
+- [x] **GitHub Check Run**: show "Reviewly review — 3 issues" in the PR checks tab
+- [x] **Security of the app itself**: secrets in env/secret manager, minimum permissions, rate limiting, never log secrets
+- [x] **Deploy**: Docker Compose (api + worker + redis + postgres), all self-hosted on your own machine with smee.io relaying webhooks. Free. Moving to a VM later is the same Compose file
+- [x] CI with GitHub Actions: lint + tests + a small eval smoke test on every push
 
 ### You'll learn
 Queues, idempotency, databases, cost control, observability, deployment, CI/CD.
@@ -290,10 +290,14 @@ The deployed app reviews PRs on a repo with no laptop involved, and a burst of 1
 
 ### Tasks
 - [ ] Final eval run on the full dataset; put the **real numbers** in the README
-- [ ] Simple dashboard (Streamlit or a static HTML report): recent reviews, findings by type, fix success rate, cost per PR
-- [ ] Architecture diagram and a 2–3 minute demo video: open PR → review → fix PR with green tests
-- [ ] Blog post / write-up: what worked, what didn't, the precision/recall journey
-- [ ] Write clean issues for "future work" so the repo looks alive
+  - Scanners-only run done and in the README. Left: a run with an LLM key, `python eval/run_eval.py --agent all --provider gemini`
+- [x] Simple dashboard (Streamlit or a static HTML report): recent reviews, findings by type, fix success rate, cost per PR
+  - `reviewly dashboard > dashboard.html`: static HTML from the database, no extra service
+- [x] Architecture diagram (README)
+- [ ] A 2–3 minute demo video: open PR → review → fix PR with green tests
+  - Script and sample code ready in `docs/demo-script.md`. Left: record it
+- [x] Blog post / write-up: what worked, what didn't, the precision/recall journey (`docs/write-up.md`)
+- [x] Write clean issues for "future work" so the repo looks alive
 
 ### Done when
 A recruiter can understand the project in 60 seconds from the README and see it working in the video.

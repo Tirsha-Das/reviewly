@@ -3,9 +3,11 @@
 **An autonomous code review and fix agent, delivered as a GitHub App.**
 Reviewly reviews pull requests the way a senior engineer would: it runs specialized AI reviewers, merges their findings into one ranked report, and opens **fix PRs that are only shipped after the tests pass in a Docker sandbox.**
 
-> **Status:** 🚧 In development. See [ROADMAP.md](ROADMAP.md) for progress.
+**In 60 seconds:** open a PR, and three reviewer agents (security, performance, style) read the changed lines. You get one ranked report with inline comments. Reviewly then edits the code, runs your tests in a locked-down container, and opens a fix PR **only if they pass**. It runs on your own machine with `docker compose up`, with a free LLM key or a local model.
+
+> **Status:** working end to end, self-hosted. Reviewer quality with an LLM is [not measured yet](#results).
 >
-> **New here?** Open [docs/field-guide.html](docs/field-guide.html) in a browser: architecture, code walkthrough and setup in one page.
+> **Read more:** [write-up](docs/write-up.md) (what worked, what didn't) · [field guide](docs/field-guide.html) (open in a browser: architecture and code walkthrough) · [roadmap](ROADMAP.md)
 
 ---
 
@@ -27,6 +29,8 @@ flowchart TD
     API -->|enqueue job| Q[(Redis queue)]
     Q --> W[Worker]
     W --> O{Orchestrator}
+    W -->|every review, fix, token count| DB[(Postgres)]
+    DB --> D[Dashboard page]
 
     O -->|route by changed files| S[Security agent]
     O --> P[Performance agent]
@@ -86,7 +90,7 @@ Plain code (not LLMs) handles the webhooks, diff parsing, sandbox execution, Git
 | Static analysis | Semgrep, Bandit, gitleaks, Ruff |
 | Sandbox | Docker (Docker SDK for Python) |
 | Queue | Redis + `arq` |
-| Database | SQLite (dev) / PostgreSQL (prod) |
+| Database | PostgreSQL (SQLAlchemy Core; SQLite in tests) |
 | Testing | pytest, pytest-cov |
 | CI | GitHub Actions |
 | Deployment | Docker Compose |
@@ -98,37 +102,28 @@ Plain code (not LLMs) handles the webhooks, diff parsing, sandbox execution, Git
 ```
 reviewly/
 ├── src/reviewly/
-│   ├── app.py            # Entry point: builds the FastAPI app and mounts the routes
-│   ├── api/
-│   │   ├── routes/       # One file per endpoint group (health, webhook)
-│   │   └── signature.py  # Webhook signature verification
-│   ├── github/           # App auth, diff fetching, comments, PR creation
-│   ├── diff/             # Diff parsing into hunks and changed line ranges
-│   ├── agents/
-│   │   ├── orchestrator.py
-│   │   ├── security.py
-│   │   ├── performance.py
-│   │   ├── tester.py     # Test-coverage agent
-│   │   ├── style.py
-│   │   ├── fixer.py
-│   │   └── tool_loop.py  # Tool-call loop shared by the Fixer and the test agent
-│   ├── llm/              # LLM client, prompts, structured-output helpers, cost tracking
-│   ├── tools/            # Wrappers for Semgrep, Bandit, gitleaks, Ruff
-│   ├── sandbox/          # Docker runner with resource limits
-│   ├── models.py         # Finding, Review, FixAttempt schemas (Pydantic)
-│   ├── worker.py         # Queue worker
-│   └── cli.py            # `reviewly review <repo> <pr> --dry-run`
-├── eval/
-│   ├── dataset/          # Labeled bug-fix commits + clean cases
-│   ├── run_eval.py       # Precision / recall / F1 / cost
-│   └── results/          # One JSON per eval run
-├── sandbox-images/       # Dockerfiles for test runner images
+│   ├── app.py            # FastAPI app: receives webhooks and queues jobs
+│   ├── api/              # Routes (health, webhook) and webhook signature check
+│   ├── queue.py          # Redis job queue: one job per commit, rate limit
+│   ├── worker.py         # Takes jobs off the queue
+│   ├── handlers.py       # One job: review, post, fix, write tests, save
+│   ├── review.py         # Reviews one PR and posts the report
+│   ├── orchestrator.py   # Routes files to agents, merges and ranks findings
+│   ├── agents/           # security, performance, style, fixer, tester
+│   ├── static_tools.py   # Semgrep, Bandit, gitleaks
+│   ├── llm.py            # One client for every provider, token budget
+│   ├── sandbox/          # Docker test runner with resource limits
+│   ├── fix.py            # Opens fix PRs
+│   ├── add_tests.py      # Opens test PRs
+│   ├── github/           # App auth, REST client, git
+│   ├── db.py             # Tables, saving reviews, dashboard numbers
+│   ├── dashboard.py      # The dashboard page
+│   └── cli.py            # `reviewly review` and `reviewly dashboard`
+├── eval/                 # Labeled dataset, run_eval.py, saved results
 ├── tests/
-├── docker-compose.yml
-├── .env.example
-├── .reviewly.yml       # Example per-repo config
-├── ROADMAP.md
-└── README.md
+├── docs/                 # Field guide, write-up, demo script, GitHub App setup
+├── Dockerfile
+└── docker-compose.yml
 ```
 
 ---
@@ -192,18 +187,26 @@ MAX_DIFF_LINES=2000
 MAX_INLINE_COMMENTS=10       # inline comments on the top N findings; the summary lists all
 MAX_FIXES_PER_PR=1           # Fixer: fix the top finding per PR (0 = off; needs Docker)
 WRITE_TESTS=true             # Test-coverage agent: open a PR with tests for untested code (needs Docker)
-REDIS_URL=redis://localhost:6379
-DATABASE_URL=sqlite:///./reviewly.db
-MAX_COST_PER_PR_USD=0.50
+MAX_TOKENS_PER_PR=200000     # LLM tokens one PR may use across all agents (0 = no limit)
+MAX_REVIEWS_PER_HOUR=60      # queued reviews per repo per hour; more get HTTP 429
+# Docker Compose only
+SMEE_URL=https://smee.io/your-channel
+POSTGRES_PASSWORD=pick-a-password
 ```
+
+Put the app's private key at `secrets/reviewly.pem` (or point `GITHUB_PRIVATE_KEY_FILE` at it).
 
 > ⚠️ Never commit `.env` or `.pem` files. Both are in `.gitignore`.
 
 ### 4. Run
 
 ```bash
-docker compose up
+docker compose up -d --build
 ```
+
+This starts five containers: `api` (receives webhooks, queues a job in Redis, replies 202), `worker` (does the reviews, up to 10 PRs at once), `redis`, `postgres` and `smee` (relays GitHub's webhooks to the api). Follow the worker with `docker compose logs -f worker`: every line is JSON, with a trace per LLM call (agent, tokens, latency, cost). Each commit is reviewed once and saved in Postgres; a newer push cancels the older review. The PR's Checks tab shows "Reviewly review — N issues".
+
+Without Docker Compose, run Redis and Postgres yourself, then `uvicorn reviewly.app:app --port 8000` and `arq reviewly.worker.WorkerSettings` in two terminals.
 
 Or run a review locally without posting anything:
 
@@ -212,6 +215,14 @@ reviewly review <owner>/<repo> <pr_number> --dry-run
 ```
 
 Without `--dry-run` the review is posted and, if `MAX_FIXES_PER_PR` is above 0, the Fixer runs too. With `WRITE_TESTS=true` the test-coverage agent runs after it.
+
+### Dashboard
+
+```bash
+docker compose exec -T worker reviewly dashboard > dashboard.html
+```
+
+One HTML page from the database, to open in a browser: findings by type and severity, how many fixes and test PRs were verified, tokens and cost per PR, and the 50 latest reviews. Run it again to refresh. Without Compose, `reviewly dashboard > dashboard.html` reads `DATABASE_URL`. Cost stays at $0 unless you set `LLM_INPUT_PRICE` and `LLM_OUTPUT_PRICE`.
 
 ### The Fixer
 
@@ -275,15 +286,14 @@ Every run is saved to `eval/results/<date>_<git-sha>.json`, and `eval/results/re
 
 ### Results
 
-5 cases (4 bugs, 1 clean), so one bug moves recall by 25%: read them as a trend.
+7 cases: 7 labeled bugs (4 security, 2 performance, 1 style) in 6 of them, and 1 clean PR. One bug moves recall by 14 points, so read them as a trend.
 
-| Run | Provider | Precision | Recall | Bugs caught | True / all findings | Time / PR |
-|---|---|---|---|---|---|---|
-| Static tools only (Bandit + gitleaks) | `none` | 0.00 | 0.00 | 0/4 | 0/5 | 0.9 s |
-| … after skipping Bandit's `assert` check | `none` | 0.00 | 0.00 | 0/4 | 0/1 | 0.8 s |
-| With an LLM | `gemini`, `groq`, … | – | – | – | – | – |
+| Run | Bugs caught (recall) | True / all findings (precision) | Time / PR |
+|---|---|---|---|
+| Scanners only (Semgrep + Bandit + gitleaks), no LLM | 0/7 (0.00) | 0/1 (0.00) | 2.9 s |
+| With an LLM | not measured yet | not measured yet | – |
 
-The scanners catch none of these real bugs: they are logic flaws (a regex `match` that should be `fullmatch`, `commonprefix` instead of `commonpath`), not known-bad patterns. That gap is what the LLM step is for. LLM rows are filled in by running the eval with your own key.
+The scanners catch none of these bugs: the security ones are logic flaws (a regex `match` that should be `fullmatch`, `commonprefix` instead of `commonpath`), not known-bad patterns. That gap is what the LLM step is for. To fill in the LLM row, run `python eval/run_eval.py --agent all --provider gemini` with your key. All runs: [`eval/results/report.md`](eval/results/report.md).
 
 ---
 
@@ -292,7 +302,8 @@ The scanners catch none of these real bugs: they are logic flaws (a regex `match
 - **Sandboxed execution:** PR code and fixes run in Docker with no network, CPU/memory/PID limits, a time limit, a non-root user and a read-only root filesystem.
 - **Verified webhooks:** every request is checked with HMAC-SHA256 against the webhook secret.
 - **Least privilege:** the GitHub App asks only for the permissions it needs.
-- **Cost limits:** a per-PR token and cost budget; very large diffs are skipped with a comment.
+- **Cost limits:** a per-PR token budget and a per-repo hourly review limit; very large diffs are skipped with a comment.
+- **No secrets in logs:** GitHub tokens, auth headers, private keys and configured secrets are redacted from every log line.
 - **Changed lines only:** reviewers comment only on code the PR changed.
 - **Fixes never auto-merge:** fix PRs always need a human to approve them.
 
@@ -302,15 +313,15 @@ The scanners catch none of these real bugs: they are logic flaws (a regex `match
 
 See [ROADMAP.md](ROADMAP.md) for the full phase-by-phase plan.
 
-- [ ] Phase 0 — Foundations
-- [ ] Phase 1 — Hello GitHub App
+- [x] Phase 0 — Foundations
+- [x] Phase 1 — Hello GitHub App
 - [x] Phase 2 — Security agent
 - [x] Phase 3 — Evaluation harness
 - [x] Phase 4 — Docker sandbox + Fixer
 - [x] Phase 5 — More reviewers + Orchestrator
 - [x] Phase 6 — Test-coverage agent
-- [ ] Phase 7 — Production hardening
-- [ ] Phase 8 — Polish and showcase
+- [x] Phase 7 — Production hardening
+- [ ] Phase 8 — Polish and showcase (left: demo video, eval with an LLM)
 
 ---
 

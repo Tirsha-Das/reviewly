@@ -92,7 +92,7 @@ def parse_gitleaks(output: str) -> list[Finding]:
             "environment variable or a secret manager.",
             confidence=0.8,
         )
-        for r in json.loads(output or "[]")
+        for r in json.loads(output)  # a clean scan prints []; no output means gitleaks failed
     ]
 
 

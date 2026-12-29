@@ -1,13 +1,15 @@
-"""Command line: review a PR by hand.
+"""Command line: review a PR by hand, or print the dashboard.
 
 reviewly review octo/playground 7 --dry-run   # print findings, post nothing
 reviewly review octo/playground 7             # post, then try fixes and tests, like the webhook
+reviewly dashboard > dashboard.html           # one HTML page of everything in the database
 """
 
 import argparse
 import asyncio
 import logging
 
+from reviewly import dashboard, db
 from reviewly.add_tests import add_tests_for_pr
 from reviewly.config import get_settings
 from reviewly.fix import fix_pull_request
@@ -42,6 +44,15 @@ async def run_review(repo: str, pr_number: int, dry_run: bool) -> Review:
     return review
 
 
+async def build_dashboard(database_url: str) -> str:
+    """The dashboard page for every review saved in this database."""
+    engine = await db.connect(database_url)
+    try:
+        return dashboard.render(await db.load_stats(engine))
+    finally:
+        await engine.dispose()
+
+
 def main(argv: list[str] | None = None) -> None:
     """Entry point of the `reviewly` command. argv defaults to sys.argv[1:]."""
     parser = argparse.ArgumentParser(prog="reviewly", description="Reviewly code review bot")
@@ -50,9 +61,13 @@ def main(argv: list[str] | None = None) -> None:
     review.add_argument("repo", help="owner/name, e.g. octo/playground")
     review.add_argument("pr_number", type=int)
     review.add_argument("--dry-run", action="store_true", help="print findings without posting")
+    commands.add_parser("dashboard", help="print an HTML page of all saved reviews")
     args = parser.parse_args(argv)
 
     logging.basicConfig(level=logging.INFO)
+    if args.command == "dashboard":
+        print(asyncio.run(build_dashboard(get_settings().database_url)), end="")
+        return
     print_review(asyncio.run(run_review(args.repo, args.pr_number, args.dry_run)))
     if not args.dry_run:
         print(f"\nPosted to https://github.com/{args.repo}/pull/{args.pr_number}")
